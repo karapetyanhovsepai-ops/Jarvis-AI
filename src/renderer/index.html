@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="tray" id="tray" hidden></div>
+<div class="app" id="app">
+  <aside class="side">
+    <div class="logo"><span class="spark-s" id="logoIcon"></span><span><i>Jar</i>vis</span></div>
+    <button class="new" id="newChat"><b>＋</b> Новый чат</button>
+    <div class="label">Недавние</div>
+    <input class="csearch" id="chatSearch" placeholder="Поиск по чатам" spellcheck="false" aria-label="Поиск по чатам">
+    <div class="chats" id="chats"></div>
+    <div class="bottom">
+      <button class="item nav" id="openSettings"><span id="gearIcon"></span> Настройки</button>
+      <div class="profile"><div class="avatar">M</div><div><div class="pname">Мой профиль</div><div class="muted">Локальный режим</div></div></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <div class="vtabs" role="tablist"><button id="tabChats" class="on" role="tab">Чаты</button><button id="tabAgents" role="tab">Агенты<i id="agentsBadge" hidden></i></button><button id="tabSched" role="tab">Расписание<i id="schedBadge" hidden></i></button></div>
+      <div class="name" id="title">Новый чат</div>
+      <div class="tools">
+        <button class="iconbtn" id="exportBtn" title="Экспорт чата в Markdown" aria-label="Экспорт чата"></button>
+        <button class="iconbtn live" id="liveBtn" title="Live-режим: голосовой разговор (Ctrl+Alt+Space)" aria-label="Live-режим"></button>
+        <button class="pill" id="modelPill"><span class="dot" id="pillDot"></span><span id="pillText">Выберите модель</span><span id="pillChevron"></span></button>
+      </div>
+    </header>
+
+    <section class="agents" id="agentsView" hidden></section>
+    <section class="agents" id="schedView" hidden></section>
+
+    <section class="conversation" id="conv">
+      <div class="welcome" id="welcome">
+        <div class="spark" id="sparkBig"></div>
+        <h1>Чем займёмся сегодня?</h1>
+        <p id="welcomeFree" class="welcome-free" hidden></p>
+    <p id="welcomeSub">Опишите задачу — агент выполнит её на вашем ПК шаг за шагом и спросит разрешение на каждое опасное действие.</p>
+        <button class="primary-btn" id="welcomeConnect" hidden>Подключить провайдера</button>
+        <div class="suggestions" id="suggestions"></div>
+      </div>
+      <div class="messages" id="messages"></div>
+    </section>
+
+    <div class="composer-wrap">
+      <div class="composer" id="composer">
+        <div class="pins" id="pins" hidden></div>
+        <textarea id="input" rows="1" placeholder="Напишите задачу для агента…" spellcheck="false"></textarea>
+        <div class="composefoot">
+          <div class="chips">
+            <button class="chip plus" id="plusBtn" title="Добавить: файл, папку, ссылку, заметку, изображение" aria-label="Добавить в чат"></button>
+            <button class="chip" id="wsChip" title="Рабочая папка агента"><span id="folderIcon"></span><span id="wsLabel">папка</span></button>
+            <button class="chip" id="accessChip" title="Уровень доступа"><span id="shieldIcon"></span><span id="accessLabel">Полный доступ</span></button>
+            <button class="chip" id="autoChip" title="Авто-режим: сам выберет подходящую модель под задачу"><span id="autoIcon"></span><span>Авто</span></button>
+          </div>
+          <div class="rbtns">
+            <button class="mic" id="micBtn" title="Голосовой ввод" aria-label="Голосовой ввод"></button>
+            <button class="mic" id="pauseBtn" title="Приостановить: можно продолжить позже" hidden></button>
+            <button class="mic" id="resumeBtn" title="Продолжить с того места, где остановились" hidden></button>
+            <button class="send" id="sendBtn" title="Отправить (Enter)"></button>
+          </div>
+        </div>
+      </div>
+      <div class="disclaimer">Каждое опасное действие требует вашего подтверждения. Не отправляйте конфиденциальные данные.</div>
+    </div>
+    <footer class="status"><span class="sdot" id="sdot"></span><span id="statusText">Готов</span><span class="tokens" id="tokenCount"></span></footer>
+  </main>
+</div>
+
+<div class="overlay" id="settings" hidden>
+  <div class="modal sm">
+    <nav class="snav" id="settingsNav" aria-label="Разделы настроек">
+      <div class="snav-title">Настройки</div>
+      <div class="snav-group">Основное</div>
+      <button class="tab active" data-tab="providers">Провайдеры и модели</button>
+      <button class="tab" data-tab="agent">Агент</button>
+      <button class="tab" data-tab="voice">Голос и Live</button>
+      <button class="tab" data-tab="interface">Интерфейс</button>
+      <div class="snav-group">Расширения</div>
+      <button class="tab" data-tab="skills">Навыки</button>
+      <button class="tab" data-tab="mcp">Инструменты (MCP)</button>
+      <button class="tab" data-tab="memory">Память</button>
+      <div class="snav-group">Система</div>
+      <button class="tab" data-tab="security">Безопасность</button>
+      <button class="tab" data-tab="data">Данные и бэкап</button>
+      <button class="tab" data-tab="cloud">Облако</button>
+      <button class="tab" data-tab="monitor">Мониторинг</button>
+      <button class="tab" data-tab="diag">Диагностика</button>
+      <div class="snav-ver" id="snavVer"></div>
+    </nav>
+    <div class="spane">
+      <div class="spane-head">
+        <h2 id="paneTitle">Настройки</h2>
+        <input class="ctl" id="paneSearch" type="search" placeholder="Поиск по настройкам…" autocomplete="off">
+        <button class="x" id="closeSettings" title="Закрыть (Esc)"></button>
+      </div>
+      <div class="modal-body" id="settingsBody"></div>
+    </div>
+  </div>
+</div>
+<div class="menu" id="menu" hidden></div>
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

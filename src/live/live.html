@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'; media-src 'self' blob:">
+<title>Jarvis Live</title>
+<link rel="stylesheet" href="live.css">
+</head>
+<body>
+<div class="shell" id="shell">
+  <div class="caption" id="caption" aria-live="polite">
+    <div class="you" id="youLine"></div>
+    <div class="bot" id="botLine"></div>
+  </div>
+
+  <div class="approve" id="approve" hidden>
+    <div class="ask" id="askText">Разрешить действие?</div>
+    <pre id="askPreview"></pre>
+    <div class="btns">
+      <button class="btn primary" id="okOnce">Разрешить</button>
+      <button class="btn" id="okSession">Всегда</button>
+      <button class="btn danger" id="deny">Нет</button>
+    </div>
+  </div>
+
+  <div class="state error" id="note" hidden></div>
+
+  <div class="stage">
+    <div class="state" id="stateText">Нажмите на шар, чтобы начать</div>
+    <canvas id="orb" width="560" height="560" aria-label="Голосовой шар" title="Клик — микрофон вкл/выкл · удержание — остановить · правая кнопка — меню"></canvas>
+    <div id="badge" class="badge" hidden></div>
+  </div>
+
+  <div class="hid">
+    <i id="brandIcon"></i><div id="hint"></div>
+    <button id="pinBtn" class="on"></button><button id="expandBtn"></button><button id="stopBtn"></button>
+    <button id="muteBtn"></button><button id="subsBtn"></button><button id="closeBtn"></button>
+  </div>
+</div>
+<script src="live.js"></script>
+</body>
+</html>

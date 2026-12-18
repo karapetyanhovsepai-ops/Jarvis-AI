@@ -1,0 +1,30 @@
+:root{--bg:#0b0d14;--text:#f3f4fa;--dim:#8d93a6;--accent:#8c6cf5;--accent2:#a88bff;--amber:#e0b341;--red:#f06a6a;--green:#46c28a}
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent;color:var(--text);font:14px/1.45 Inter,"Segoe UI",system-ui,sans-serif;overflow:hidden;user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+svg{display:block;fill:currentColor}
+/* Только шар. Субтитры, подтверждения и ошибки — небольшие «пузыри» над ним; окно подгоняется под содержимое. */
+.shell{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;padding:0 0 4px}
+.caption,.approve,.state.error{width:calc(100% - 8px);background:rgba(18,20,33,.94);border:1px solid #2a2e44;border-radius:16px;box-shadow:0 6px 24px rgba(0,0,0,.45)}
+.caption{display:none;max-height:150px;overflow:auto;padding:10px 14px;text-align:center;user-select:text}
+.shell.subs .caption.has{display:block}
+.caption .you{color:var(--dim);font-size:12px;margin-bottom:3px}
+.caption .bot{font-size:14px;line-height:1.5}
+.caption .you:empty,.caption .bot:empty{display:none}
+.approve{padding:12px;border-color:#4a3f1a;background:rgba(27,24,16,.96)}
+.approve[hidden]{display:none}
+.approve .ask{color:var(--amber);font-size:12.5px;font-weight:600;margin-bottom:6px}
+.approve pre{margin:0 0 10px;max-height:90px;overflow:auto;background:#0f1118;border-radius:8px;padding:8px 10px;font:11.5px/1.5 "Cascadia Mono",Consolas,monospace;color:#cdd3e4;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.btns{display:flex;gap:8px}
+.btn{flex:1;padding:8px 10px;border-radius:9px;font-size:12.5px;font-weight:600;border:1px solid #343848;background:#1f2230;color:#cfd3e6}
+.btn:hover{background:#272b3d}.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}.btn.danger{color:#ffb4b4;border-color:#5a2a33;background:#2a1a1f}
+.stage{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;width:100%}
+.state{display:none;font-size:12.5px;text-align:center;padding:8px 12px;color:var(--red);cursor:pointer}
+.state.error{display:block}
+#orb{width:124px;height:124px;cursor:pointer;border-radius:50%;outline:none;touch-action:none}
+.badge{position:absolute;bottom:45px;left:50%;transform:translateX(-50%);width:34px;height:34px;border-radius:50%;display:grid;place-items:center;pointer-events:none;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.5)}
+.badge[hidden]{display:none}.badge.off{background:#d6455d}.badge.on{background:#2fa36b}
+.hid{display:none}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.state[hidden]{display:none}
+#note{cursor:default;color:#ffb4b4}

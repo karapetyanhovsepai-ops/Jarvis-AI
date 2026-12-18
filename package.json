@@ -1,0 +1,41 @@
+{
+  "name": "orbit",
+  "productName": "Jarvis",
+  "version": "1.5.0",
+  "description": "Jarvis — AI-агент для управления ПК: чат, инструменты, подтверждение действий",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/core.test.js test/extras.test.js test/system.test.js test/main.test.js test/contract.test.js test/ui.test.js test/live.test.js test/backup.test.js test/ghskills.test.js test/zipskills.test.js test/tts.test.js test/quota.test.js test/voice_clean.test.js test/detect.test.js test/scheduler.test.js",
+    "dist": "electron-builder --win nsis --x64",
+    "pack": "electron-builder --win --dir --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.orbit.desktop",
+    "productName": "Jarvis",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    }
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.18",
+    "ws": "^8.23.2"
+  }
+}
