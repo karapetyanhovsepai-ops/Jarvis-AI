@@ -1,27 +1,36 @@
-# Jarvis
+<p align="center">
+  <img src="screenshots/2161.png" width="112" alt="Jarvis" />
+</p>
 
-**AI-агент для управления ПК:** чат, агентный цикл, инструменты и подтверждение каждого опасного действия. Построен на Electron без сторонних runtime-зависимостей (только `electron` и `electron-builder` для сборки).
+<h1 align="center">Jarvis</h1>
 
-![Platform](https://img.shields.io/badge/Platform-Windows-0078D4?style=flat-square&logo=windows&logoColor=white)
-![Electron](https://img.shields.io/badge/Electron-App-47848F?style=flat-square&logo=electron&logoColor=white)
-![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?style=flat-square&logo=node.js&logoColor=white)
-![Runtime Deps](https://img.shields.io/badge/Runtime%20Deps-0-2ea44f?style=flat-square)
+<p align="center">
+  <strong>AI-агент для управления ПК:</strong> чат, агентный цикл, инструменты и подтверждение каждого опасного действия.<br />
+  Построен на Electron без сторонних runtime-зависимостей (только <code>electron</code> и <code>electron-builder</code> для сборки).
+</p>
 
-![Главный экран Jarvis](docs/screenshots/01-chat.jpg)
+<p align="center">
+  <img src="https://img.shields.io/badge/Platform-Windows-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Platform: Windows" />
+  <img src="https://img.shields.io/badge/Electron-App-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron" />
+  <img src="https://img.shields.io/badge/Node.js-20%2B-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js 20+" />
+  <img src="https://img.shields.io/badge/Runtime%20Deps-0-2ea44f?style=flat-square" alt="Runtime Deps: 0" />
+</p>
+
+![Главный экран Jarvis](screenshots/photo_1_2026-12-18_14-43-12.jpg)
 
 ---
 
 ## Интерфейс
 
-| Агенты | Расписание |
+| Выполнение задач в чате | Вкладка «Агенты» |
 | :---: | :---: |
-| ![Вкладка Агенты](docs/screenshots/02-agents.jpg) | ![Вкладка Расписание](docs/screenshots/05-schedule.jpg) |
-| *Запуск главной задачи и управление активными агентами* | *Отложенные и повторяющиеся задачи по таймеру* |
+| ![Работа агента в чате](screenshots/photo_2_2026-12-18_14-43-12.jpg) | ![Вкладка Агенты](screenshots/photo_3_2026-12-18_14-43-12.jpg) |
+| *Карточки вызовов инструментов, вывод команд и форматированный ответ* | *Постановка главной задачи и управление активными агентами* |
 
-| Настройки интерфейса | Мониторинг |
+| Настройки → Интерфейс | Настройки → Мониторинг |
 | :---: | :---: |
-| ![Настройки интерфейса](docs/screenshots/03-settings-interface.jpg) | ![Мониторинг провайдеров](docs/screenshots/04-settings-monitoring.jpg) |
-| *Акценты, иконки приложения, свечение, «жидкое стекло» и масштаб* | *Расход токенов по дням, лимиты и остатки по провайдерам* |
+| ![Настройки интерфейса](screenshots/photo_4_2026-12-18_14-43-12.jpg) | ![Мониторинг провайдеров](screenshots/photo_5_2026-12-18_14-43-12.jpg) |
+| *Цвет акцента, значок Jarvis, свечение поля ввода и «жидкое стекло»* | *Статистика токенов по дням, лимиты и балансы провайдеров* |
 
 ---
 
@@ -112,7 +121,9 @@ npm run dist       # сборка установщика: dist\Jarvis Setup 1.0.
 
 ---
 
-## Настройки (`Настройки → Общие`)
+## Настройки (`Настройки → Общие` и `Агент`)
+
+![Настройки агента и авто-режима](screenshots/photo_6_2026-12-18_14-43-12.jpg)
 
 - **Авто-режим:** подбор модели под задачу, приоритет (*баланс / бесплатные / качество*), использование Jarvis Free для простейших вопросов, резервные аккаунты, повторы при перегрузке.
 - **Генерация:** уровень рассуждения (*авто / выкл / низкий / средний / высокий*), температура, максимум токенов, потоковая передача, язык ответов.
