@@ -1,0 +1,156 @@
+name: Notify Telegram on Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to post (e.g. v1.7.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      INPUT_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check Telegram secrets
+        id: check
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::warning::TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID secret is not set. Skipping notification."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fetch release and send Telegram message
+        if: steps.check.outputs.configured == 'true'
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${INPUT_TAG}" > release.json
+          else
+            gh api "repos/${GITHUB_REPOSITORY}/releases/${{ github.event.release.id }}" > release.json
+          fi
+
+          node << 'EOF'
+          const fs = require('fs');
+
+          const release = JSON.parse(fs.readFileSync('release.json', 'utf8'));
+          const token = process.env.TELEGRAM_BOT_TOKEN;
+          const chatId = process.env.TELEGRAM_CHAT_ID;
+
+          const escapeHtml = (s) =>
+            String(s ?? '')
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;');
+
+          function mdToTelegramHtml(md) {
+            const lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
+            const out = [];
+            for (const raw of lines) {
+              const trimmed = raw.trim();
+              // Skip badge images and redundant "Старые версии" footer line
+              if (/^\[?!\[[^\]]*\]\(https:\/\/img\.shields\.io\//.test(trimmed)) continue;
+              if (/^\*\*Старые версии:\*\*/i.test(trimmed)) continue;
+              if (/^---+$/.test(trimmed)) {
+                out.push('');
+                continue;
+              }
+              if (/^#{1,6}\s+/.test(trimmed)) {
+                const heading = trimmed.replace(/^#{1,6}\s+/, '');
+                if (/^что нового$/i.test(heading)) continue;
+                out.push(`\n<b>${formatInline(heading)}</b>`);
+                continue;
+              }
+              if (/^[-*]\s+/.test(trimmed)) {
+                out.push(`• ${formatInline(trimmed.replace(/^[-*]\s+/, ''))}`);
+                continue;
+              }
+              out.push(formatInline(raw));
+            }
+            return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+          }
+
+          function formatInline(text) {
+            let s = escapeHtml(text);
+            // Inline code
+            s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+            // Bold
+            s = s.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+            // Links [label](url)
+            s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>');
+            return s;
+          }
+
+          const title = release.name || release.tag_name;
+          const exeAsset = (release.assets || []).find((a) => /\.exe$/i.test(a.name));
+          const header = `<b>🚀 Jarvis ${escapeHtml(title)}</b>`;
+          let body = mdToTelegramHtml(release.body);
+
+          const maxBodyLen = 3600 - header.length;
+          if (body.length > maxBodyLen) {
+            body = body.slice(0, maxBodyLen).replace(/\n[^\n]*$/, '') + '\n…';
+          }
+
+          const parts = [header];
+          if (body) parts.push(body);
+          if (exeAsset) {
+            const sizeMb = (exeAsset.size / (1024 * 1024)).toFixed(1);
+            parts.push(`📦 <b>Файл:</b> <code>${escapeHtml(exeAsset.name)}</code> (${sizeMb} МБ)`);
+          }
+          const text = parts.join('\n\n');
+
+          const buttons = [];
+          if (exeAsset) {
+            buttons.push({ text: '📥 Скачать установщик (.exe)', url: exeAsset.browser_download_url });
+          }
+          buttons.push({ text: '📄 Релиз на GitHub', url: release.html_url });
+
+          async function send(payload) {
+            const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+              throw new Error(`Telegram API error (${res.status}): ${JSON.stringify(data)}`);
+            }
+            return data;
+          }
+
+          (async () => {
+            try {
+              const r = await send({
+                chat_id: chatId,
+                text,
+                parse_mode: 'HTML',
+                disable_web_page_preview: true,
+                reply_markup: { inline_keyboard: [buttons] },
+              });
+              console.log('Sent HTML message, id:', r.result.message_id);
+            } catch (err) {
+              console.warn('HTML send failed, retrying plain text:', err.message);
+              const plain = `${title}\n\n${release.body || ''}`.slice(0, 3900) + `\n\n${release.html_url}`;
+              const r = await send({
+                chat_id: chatId,
+                text: plain,
+                disable_web_page_preview: true,
+              });
+              console.log('Sent plain text message, id:', r.result.message_id);
+            }
+          })().catch((e) => {
+            console.error(e);
+            process.exit(1);
+          });
+          EOF
