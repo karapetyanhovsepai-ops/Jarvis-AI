@@ -20,15 +20,18 @@ const cloud = require('./core/cloud');
 const { execFile } = require('child_process');
 const { runAgent } = require('./core/agent');
 const { loginOpenRouter } = require('./core/oauth');
-const { classify, rank, isSimpleCommand } = require('./core/router');
+const { classify, rank, isSimpleCommand, power } = require('./core/router');
 const pinsLib = require('./core/pins');
 const { chatToMarkdown } = require('./core/export');
 const backup = require('./core/backup');
 const ghSkills = require('./core/ghskills');
 const tts = require('./core/tts');
 const quota = require('./core/quota');
+const { Health } = require('./core/health');
+const { Local } = require('./core/localmodel');
 const detectLib = require('./core/detect');
 const schedLib = require('./core/scheduler');
+const tg = require('./core/telegram');
 const { createOverlay } = require('./core/overlay');
 
 app.setName('Jarvis');
@@ -57,7 +60,7 @@ let clipTimer = null;
 let liveWin = null;
 const send = (ch, data) => {
   if (win && !win.isDestroyed()) win.webContents.send(ch, data);
-  if (settingsWin && !settingsWin.isDestroyed() && ['settings:changed', 'settings:push', 'mcp:update', 'check:update', 'clipboard:key'].includes(ch)) settingsWin.webContents.send(ch, data);
+  if (settingsWin && !settingsWin.isDestroyed() && ['settings:changed', 'settings:push', 'mcp:update', 'check:update', 'clipboard:key', 'local:progress'].includes(ch)) settingsWin.webContents.send(ch, data);
   if (liveWin && !liveWin.isDestroyed() && ch === 'agent:event') liveWin.webContents.send(ch, data);
 };
 let pushT = null, lastPush = '';
@@ -110,7 +113,7 @@ const num = (lo, hi) => (v) => (Number.isFinite(+v) && v !== '' && v !== null ? 
 const SETTABLE = {
   language: oneOf('auto', 'ru', 'en'), reasoning: oneOf('auto', 'off', 'low', 'medium', 'high'), accent: oneOf('violet', 'blue', 'green', 'orange', 'pink'),
   fontSize: oneOf('sm', 'md', 'lg'), sendKey: oneOf('enter', 'ctrl-enter'), fastFinish: bool, notify: bool, stream: bool, failover: bool, smartTools: bool,
-  memoryEnabled: bool, skillsEnabled: bool, redactSecrets: bool, maxSteps: num(5, 100), stepTimeoutSec: num(20, 600), commandTimeoutSec: num(5, 600), retryRounds: num(0, 5), maxTokens: num(256, 64000),
+  memoryEnabled: bool, skillsEnabled: bool, skillsAuto: bool, redactSecrets: bool, maxSteps: num(5, 100), stepTimeoutSec: num(20, 600), commandTimeoutSec: num(5, 600), retryRounds: num(0, 5), maxTokens: num(256, 64000),
   temperature: (v) => (v === null ? null : Number.isFinite(+v) && v !== '' ? Math.min(2, Math.max(0, +v)) : undefined),
   customInstructions: (v) => (typeof v === 'string' ? v.slice(0, 4000) : undefined),
   'auto.enabled': bool, 'auto.prefer': oneOf('balanced', 'free', 'quality'), 'auto.orbitForSimple': bool, 'live.speak': bool,
@@ -156,7 +159,7 @@ function publicProvider(p) {
   const { apiKey, ...rest } = p;
   return { ...rest, hasKey: !!apiKey, keyHint: apiKey ? '••••' + apiKey.slice(-4) : '' };
 }
-const publicSettings = () => ({ ...settings, providers: settings.providers.map(publicProvider), live: { ...settings.live, elevenKey: settings.live.elevenKey ? '•••' : '' } });
+const publicSettings = () => ({ ...settings, providers: settings.providers.map(publicProvider), live: { ...settings.live, elevenKey: settings.live.elevenKey ? '•••' : '' }, telegram: { ...settings.telegram, token: settings.telegram.token ? '•••' : '' } });
 const findProvider = (id) => settings.providers.find((p) => p.id === id);
 const getChat = (id) => {
   if (!chats.has(id)) { const c = store.getChat(id); if (c) { c.pins ||= []; chats.set(id, c); } }
@@ -249,7 +252,8 @@ function buildCandidates(text, images, override) {
   if (override) { const op = findProvider(override.providerId), om = override.model || (op && op.model); if (op && om) return { list: [mk(op, om, 'агент')], note: '' }; }
   if (settings.auto?.enabled) {
     const task = classify(text, { hasImages: !!(images && images.length) });
-    for (const c of rank(settings, task).slice(0, 6)) list.push(mk(c.provider, c.model, `авто: ${task.reason}`));
+    const smart = smartAuto();
+    for (const c of rank(settings, task, smart ? { recent: recentUse(), health: { cooling: (a, b) => health.cooling(a, b), headroom: headroomOf, okRate: (a, b) => health.okRate(a, b) } } : {}).slice(0, 6)) list.push(mk(c.provider, c.model, `авто: ${task.reason}${c.why ? ' · ' + c.why : ''}`));
     if (!list.length) note = 'Авто-режим: нет проверенных рабочих моделей — использую выбранную. Проверьте модели в настройках провайдера.';
   }
   if (!list.length && active && active.model) {
@@ -301,7 +305,32 @@ ipcMain.handle('provider:models', async (_e, id) => {
   return publicProvider(p);
 });
 
+const health = new Health();                       // память авто-режима: лимиты, паузы, надёжность моделей
+const headroomOf = (pid) => {                       // доля оставшегося лимита у провайдера: из заголовков ответов или баланса; неизвестно — 1
+  const p = settings.providers.find((x) => x.id === pid); if (!p) return 1; if (p.localManaged || p.presetId === 'orbit') return 1;
+  let host = ''; try { host = new URL(p.baseUrl).host; } catch { /* встроенный */ }
+  const q = quotaByHost[host], bal = balanceCache[pid], pcts = [];
+  if (q && q.rate && Date.now() - q.ts < 15 * 60000) { const v = quota.pct(q.rate); if (v !== null && v !== undefined) pcts.push(v); }
+  if (bal && bal.pct !== null && bal.pct !== undefined) pcts.push(bal.pct);
+  return pcts.length ? Math.max(0, Math.min(1, Math.min(...pcts) / 100)) : 1;
+};
+const smartAuto = () => settings.auto?.smart !== false;
+const recentHits = {};                              // providerId -> времена последних запросов
+const recentUse = () => { const lim = Date.now() - 15 * 60000, out = {}; for (const [id, arr] of Object.entries(recentHits)) { const a = arr.filter((t) => t > lim); recentHits[id] = a; out[id] = a.length; } return out; };
+// Авто-режим пользуется только проверенными моделями. Если у провайдера (например, NVIDIA) ничего не проверено, проверяем несколько подходящих сами.
+const SKIP_MODEL = /embed|whisper|tts|rerank|guard|moderation|image|dall|diffusion|stable|vision-only|ocr|audio|speech|transcri|clip|safety|nv-embed|bge|parakeet/i;
+const LIKELY = /instruct|chat|turbo|flash|mini|llama|qwen|mistral|deepseek|gemma|nemotron|gpt|command|phi|glm|kimi|grok/i;
+async function autoVerify(p) {
+  if (!settings.auto?.enabled || !p || p.connected === false || p.localManaged || p.presetId === 'orbit') return;
+  if (byId(p.presetId)?.needsKey !== false && !p.apiKey) return;
+  const models = p.models || []; if (!models.length || models.some((m) => m.check && m.check.ok)) return;
+  const pick = models.filter((m) => !m.check && !SKIP_MODEL.test(m.id)).sort((a, b) => (LIKELY.test(b.id) - LIKELY.test(a.id)) || (power(a.id) - power(b.id))).slice(0, 6);
+  for (const m of pick) { try { await runCheck(p, m.id); } catch { /* пропускаем */ } }
+  persist();
+}
+const verifyAll = () => { (async () => { for (const p of settings.providers) await autoVerify(p); })().catch(() => {}); };
 async function runCheck(p, modelId, signal) {
+  if (p.localManaged) return;
   const r = await checkModel(p, modelId, signal);
   const m = p.models.find((x) => x.id === modelId);
   const check = { ok: r.ok, tools: r.tools, ms: r.ms, error: r.error, at: Date.now() };
@@ -375,8 +404,8 @@ ipcMain.handle('auth:unwatch', () => { clearInterval(clipTimer); clipTimer = nul
 
 const clamp = (n, lo, hi, d) => (Number.isFinite(+n) ? Math.min(hi, Math.max(lo, Math.round(+n))) : d);
 function applySettingsPatch(patch) {
-  for (const k of ['workspace', 'access', 'toolToggles', 'customInstructions', 'failover', 'fastFinish']) if (patch[k] !== undefined) settings[k] = patch[k];
-  for (const k of ['autoApproveFiles', 'notify', 'stream', 'smartTools', 'memoryEnabled', 'skillsEnabled', 'redactSecrets', 'allowAdmin', 'fullAutonomy']) if (patch[k] !== undefined) settings[k] = !!patch[k];
+  for (const k of ['workspace', 'access', 'toolToggles', 'customInstructions', 'failover', 'fastFinish', 'planMode']) if (patch[k] !== undefined) settings[k] = patch[k];
+  for (const k of ['autoApproveFiles', 'notify', 'stream', 'smartTools', 'memoryEnabled', 'skillsEnabled', 'skillsAuto', 'redactSecrets', 'allowAdmin', 'fullAutonomy']) if (patch[k] !== undefined) settings[k] = !!patch[k];
   if (['workspace', 'anywhere'].includes(patch.fsScope)) settings.fsScope = patch.fsScope;
   if (['auto', 'off', 'low', 'medium', 'high'].includes(patch.reasoning)) settings.reasoning = patch.reasoning;
   if (['auto', 'ru', 'en'].includes(patch.language)) settings.language = patch.language;
@@ -395,6 +424,10 @@ function applySettingsPatch(patch) {
     if (['f', 'm'].includes(l.voiceGender)) cur.voiceGender = l.voiceGender;
     if (l.bargeIn !== undefined) cur.bargeIn = !!l.bargeIn;
     if (l.sounds !== undefined) cur.sounds = !!l.sounds;
+    if (l.orbSize !== undefined) { cur.orbSize = clamp(l.orbSize, 80, 240, 124); if (liveWin && !liveWin.isDestroyed()) { const b = liveWin.getBounds(), w = cur.orbSize + 20, hh = cur.orbSize + 12; liveWin.setBounds({ x: Math.round(b.x + (b.width - w) / 2), y: b.y + b.height - hh, width: w, height: hh }); } }
+    if (l.orbColor === '' || /^#[0-9a-f]{6}$/i.test(l.orbColor)) cur.orbColor = l.orbColor;
+    if (l.orbSpeed !== undefined) cur.orbSpeed = Math.min(3, Math.max(0.3, +l.orbSpeed || 1));
+    if (['particles', 'rings', 'none'].includes(l.orbFx)) cur.orbFx = l.orbFx;
     if (l.autoSpeak !== undefined) cur.autoSpeak = !!l.autoSpeak;
     if (l.vision !== undefined) cur.vision = !!l.vision;
     if (['edge', 'eleven', 'windows'].includes(l.tts)) cur.tts = l.tts;
@@ -405,10 +438,19 @@ function applySettingsPatch(patch) {
   if (patch.look) {
     const k = patch.look, cur = settings.look || {};
     settings.look = { icon: Number.isInteger(k.icon) && k.icon >= 0 && k.icon <= 16 ? k.icon : cur.icon || 0, glass: k.glass !== undefined ? clamp(k.glass, 0, 100, 0) : cur.glass || 0,
-      bg: ['plain', 'gradient', 'aurora'].includes(k.bg) ? k.bg : cur.bg || 'plain', radius: [8, 14, 16, 20, 22].includes(k.radius) ? k.radius : cur.radius || 16, v: 3, glow: k.glow !== undefined ? !!k.glow : cur.glow !== false, agentCursor: k.agentCursor !== undefined ? !!k.agentCursor : cur.agentCursor !== false };
+      bg: ['plain', 'gradient', 'aurora'].includes(k.bg) ? k.bg : cur.bg || 'plain', radius: [8, 14, 16, 20, 22].includes(k.radius) ? k.radius : cur.radius || 16, v: 3, name: String(k.name ?? cur.name ?? '').slice(0, 24), color: k.color === '' || /^#[0-9a-f]{6}$/i.test(k.color) ? k.color : cur.color || '', font: ['', 'serif', 'mono', 'system'].includes(k.font) ? k.font : cur.font || '', side: ['left', 'right'].includes(k.side) ? k.side : cur.side || 'left', glow: k.glow !== undefined ? !!k.glow : cur.glow !== false, agentCursor: k.agentCursor !== undefined ? !!k.agentCursor : cur.agentCursor !== false };
     applyAppIcon();
   }
+  if (patch.telegram) {
+    const k = patch.telegram, cur = settings.telegram || (settings.telegram = { chats: [], chatMap: {} });
+    if (k.enabled !== undefined) cur.enabled = !!k.enabled;
+    if (typeof k.token === 'string' && k.token !== '•••') cur.token = k.token.trim();
+    if (k.autoReply !== undefined) cur.autoReply = !!k.autoReply;
+    if (Array.isArray(k.chats)) cur.chats = k.chats.filter((c) => c && c.id !== undefined && String(c.id).trim()).slice(0, 20).map((c) => ({ id: String(c.id).trim(), title: String(c.title || c.id).slice(0, 80), type: String(c.type || ''), username: c.username ? String(c.username).replace(/^@/, '') : undefined }));
+    tgRestart();
+  }
   if (patch.maxAgents !== undefined) settings.maxAgents = clamp(patch.maxAgents, 1, 6, 3);
+  if (patch.auto && patch.auto.enabled) setTimeout(verifyAll, 500);
   if (patch.perf) settings.perf = { ...settings.perf, disableGpu: !!patch.perf.disableGpu };
   if (patch.auto) settings.auto = { ...settings.auto, ...patch.auto };
   if (patch.voice) settings.voice = { ...settings.voice, ...patch.voice };
@@ -431,9 +473,12 @@ ipcMain.handle('session:reset', () => { sessionAllowed.clear(); });
 ipcMain.handle('shell:open', (_e, url) => openExternal(url));
 ipcMain.handle('data:openFolder', () => shell.openPath(app.getPath('userData')));
 ipcMain.handle('data:clearChats', () => {
-  for (const r of runs.values()) r.ac.abort();
-  for (const c of store.listChats()) store.deleteChat(c.id);
-  chats.clear(); return [];
+  for (const c of store.listChats()) {                 // агенты — отдельный раздел: очистка чатов их не трогает
+    if (c.agent) continue;
+    const r = runs.get(c.id); if (r) r.ac.abort();
+    chats.delete(c.id); store.deleteChat(c.id);
+  }
+  return store.listChats();
 });
 
 // ---------- IPC: голосовой ввод ----------
@@ -551,6 +596,7 @@ function startRun({ chatId, text, images, live, roleSystem, parentSignal }) {
     if (ev.type === 'error') { log.error('agent', ev.text); lastError = ev.text; }
     else if (ev.type === 'tool' && ev.state === 'error') log.warn('tool', `${ev.name}: ${String(ev.output || '').slice(0, 200)}`);
     if (ev.type === 'usage') {                       // счётчик токенов: по чату и за сегодня
+      (recentHits[ev.providerId] ||= []).push(Date.now());
       const d = new Date().toISOString().slice(0, 10), u = settings.usage && settings.usage.date === d ? settings.usage : (settings.usage = { date: d, in: 0, out: 0 });
       const led = ((settings.ledger ||= {})[d] ||= {}), key = `${ev.providerId || '?'}|${ev.model || '?'}`, le = (led[key] ||= { name: ev.providerName || '?', req: 0, in: 0, out: 0 });
       le.req++; le.in += ev.input; le.out += ev.output; le.name = ev.providerName || le.name;
@@ -588,13 +634,16 @@ function startRun({ chatId, text, images, live, roleSystem, parentSignal }) {
         return;
       }
       const parts = [roleSystem || '', chat.agent && chat.agent.role && !roleSystem ? `Your role: ${chat.agent.role}` : '', await pinsLib.renderPins(chat.pins),
+        `Your name is ${settings.fullAutonomy ? 'Altron' : (settings.look && settings.look.name) || 'Jarvis'}.`,
+        projectRules(),
+        settings.planMode ? 'PLAN MODE: first reply only with a short numbered plan and stop. Do not call tools that change anything until the user approves the plan.' : '',
         `Current local date and time: ${new Date().toLocaleString('ru-RU', { dateStyle: 'full', timeStyle: 'short' })}.`,
         'You can operate any Windows application: ui_list / ui_click / ui_type, mouse and keyboard tools, and screenshots to verify the result. Do not refuse reasonable computer tasks. If something is blocked (an administrator window, a missing permission), say exactly what is blocked and how the user can allow it. For delayed or recurring work (at a time, every day, every N minutes) use schedule_task.'];
-      if (settings.skillsEnabled !== false) parts.push(skillsLib.skillsPrompt(getSkills(), text));
+      if (settings.skillsEnabled !== false) parts.push(skillsLib.skillsPrompt(getSkills(), text, settings.skillsAuto !== false));
       if (settings.memoryEnabled !== false) parts.push(memoryLib.memoryPrompt(memoryDir));
       const extraSystem = parts.filter(Boolean).join('\n\n');
       const redact = settings.redactSecrets === false ? undefined : createRedactor(() => settings.providers.map((p) => p.apiKey).filter(Boolean));
-      await runAgent({ candidates, tools: runTools, settings, history: chat.history, emit, ask, askUser, redact, signal: ac.signal, sessionAllowed, extraSystem, fastFinish: settings.fastFinish !== false && isSimpleCommand(text), voice: !!live, chatId });
+      await runAgent({ candidates, tools: runTools, settings, history: chat.history, emit, ask, askUser, redact, signal: ac.signal, sessionAllowed, extraSystem, fastFinish: settings.fastFinish !== false && isSimpleCommand(text), voice: !!live, chatId, onResult: (x) => { health.record(x); if (!x.ok && smartAuto()) send('health:update', health.snapshot()); }, prepProvider: (p, em) => prepareProvider(p, em) });
     } catch (e) {
       if (e.name === 'AbortError') { if (!e.loop) emit({ type: 'status', text: 'Остановлено' }); }
       else { emit({ type: 'error', text: e.message }); log.error('agent', e.message); }
@@ -624,20 +673,35 @@ ipcMain.handle('agent:approve', (_e, a, b) => {
   const { callId, decision } = typeof a === 'string' ? { callId: a, decision: b } : (a || {});
   for (const run of runs.values()) { const r = run.pending.get(callId); if (r) { run.pending.delete(callId); r(decision); return; } }
 });
-ipcMain.handle('agent:create', (_e, { name, role, providerId, model, main } = {}) => {
+ipcMain.handle('agent:create', (_e, { name, role, group, providerId, model, main } = {}) => {
   const c = ensureChat(crypto.randomBytes(8).toString('hex'));
-  c.agent = { name: String(name || 'Агент').trim().slice(0, 40), role: String(role || '').slice(0, 300), main: !!main, parentId: '', providerId: providerId || '', model: model || '' };
+  c.agent = { name: String(name || 'Агент').trim().slice(0, 40), role: String(role || '').slice(0, 300), main: !!main, group: String(group || '').trim().slice(0, 40), parentId: '', providerId: providerId || '', model: model || '' };
   c.title = c.agent.name; c.updated = Date.now(); store.saveChat(c);
   return { id: c.id, chats: store.listChats() };
 });
-ipcMain.handle('agent:update', (_e, { id, name, role, providerId, model } = {}) => {
+ipcMain.handle('agent:update', (_e, { id, name, role, group, providerId, model } = {}) => {
   const c = getChat(id); if (!c || !c.agent) return store.listChats();
   if (name) { c.agent.name = String(name).trim().slice(0, 40); c.title = c.agent.name; }
   if (role !== undefined) c.agent.role = String(role).slice(0, 300);
+  if (group !== undefined) c.agent.group = String(group).trim().slice(0, 40);
   if (providerId !== undefined) { c.agent.providerId = providerId; c.agent.model = model || ''; }
   store.saveChat(c); return store.listChats();
 });
 
+// Как в Claude Code: правила проекта из AGENTS.md / CLAUDE.md и команды /имя из папки проекта
+function projectRules() {
+  for (const f of ['AGENTS.md', 'CLAUDE.md']) { try { return `Project rules (${f}):\n` + require('fs').readFileSync(path.join(settings.workspace, f), 'utf8').slice(0, 6000); } catch { /* нет файла */ } }
+  return '';
+}
+function slashCommand(text) {
+  const x = /^\/([\w-]+)\s*([\s\S]*)$/.exec(String(text || '')); if (!x) return text;
+  const [, name, args] = x;
+  if (name === 'plan') return `Составь только план, ничего не выполняй, дождись моего согласия.\n\n${args}`;
+  if (name === 'run') return `Выполни в терминале и покажи вывод: ${args}`;
+  if (name === 'git') return `Выполни git ${args || 'status'} в папке проекта и покажи результат.`;
+  for (const dir of ['.claude/commands', '.opencode/command', 'commands']) { try { return require('fs').readFileSync(path.join(settings.workspace, dir, name + '.md'), 'utf8').split('$ARGUMENTS').join(args); } catch { /* дальше */ } }
+  return text;
+}
 let liveShotNext = false;                            // «показать экран в следующей фразе» из меню Live
 ipcMain.handle('agent:send', async (_e, { chatId, text, images, live }) => {
   let hint = '';
@@ -645,7 +709,7 @@ ipcMain.handle('agent:send', async (_e, { chatId, text, images, live }) => {
     liveShotNext = false;
     try { overlay && overlay.act({ kind: 'look', chatId }); const s = await takeScreenshot(); images = [{ mime: s.mime, b64: s.b64 }]; hint = 'A fresh screenshot of the user\'s screen is attached to this message: use it when the user refers to what is on the screen.'; } catch { /* экран недоступен */ }
   }
-  const r = startRun({ chatId, text, images, live, roleSystem: hint });
+  const r = startRun({ chatId, text: slashCommand(text), images, live, roleSystem: hint });
   return r.ok ? { ok: true, title: r.title } : r;
 });
 
@@ -759,6 +823,54 @@ require('./core/providers').setHeaderSink((url, status, headers) => {
   const r = quota.parseRate(headers); if (r) { q.rate = r; q.ts = Date.now(); }
 });
 const balanceCache = {};
+// ---------- локальная модель (llama.cpp): установка, запуск по требованию ----------
+let localInst = null, cpuCache = null;
+const local = () => (localInst ||= new Local({ dir: path.join(app.getPath('userData'), 'local'), getCfg: () => settings.local || {}, killTree: require('./core/mcp').killTree }));
+function ensureLocalProvider() {                    // встроенная локальная модель видна в списке провайдеров, пока она включена и выбрана
+  const cfg = settings.local || (settings.local = { enabled: false, model: '', port: 8099 }), idx = settings.providers.findIndex((p) => p.localManaged);
+  if (!cfg.enabled || !cfg.model) { if (idx >= 0) settings.providers.splice(idx, 1); return; }
+  const id = cfg.model.replace(/\.gguf$/i, ''), base = {
+    id: idx >= 0 ? settings.providers[idx].id : 'local-' + crypto.randomBytes(3).toString('hex'), presetId: 'llamacpp', name: 'Локальная модель', baseUrl: `http://127.0.0.1:${cfg.port || 8099}/v1`, kind: 'openai', apiKey: '',
+    model: id, models: [{ id, name: id, check: { ok: true, tools: false, ms: 3000 } }], connected: true, localManaged: true, noTools: true, localParams: (require('./core/localmodel').CATALOG.find((c) => c.file === cfg.model) || {}).params || 1 };
+  if (idx >= 0) settings.providers[idx] = { ...settings.providers[idx], ...base }; else settings.providers.push(base);
+}
+const progress = (p) => send('local:progress', p);
+async function prepareProvider(p, em) { if (p && p.localManaged) { await local().ensureRunning(em); local().touch(); } }
+let pcCache = null;
+ipcMain.handle('local:state', async () => {
+  const L = local(), pcl = require('./core/pcinfo'); cpuCache ||= require('./core/localmodel').cpuFeatures();
+  if (!pcCache || Date.now() - pcCache.at > 20000) pcCache = { at: Date.now(), v: await pcl.getPcInfo(L.modelsDir, cpuCache) };
+  const st = L.state(), pc = pcCache.v, rec = pcl.recommend(st.catalog, pc);
+  return { ...st, cfg: settings.local, cpu: cpuCache, pc, recommended: rec, catalog: st.catalog.map((c) => ({ ...c, fit: pcl.assessModel(c, pc) })) };
+});
+ipcMain.handle('local:downloadUrl', async (_e, url) => {
+  try { const file = await local().downloadUrl(url, progress); if (!settings.local.model) { settings.local.model = file; ensureLocalProvider(); persist(); } progress({ stage: 'done', text: 'Модель скачана' }); return { ok: true }; }
+  catch (e) { progress({ stage: 'error', text: e.name === 'AbortError' ? 'Отменено' : e.message }); return { ok: false, error: e.message }; }
+});
+ipcMain.handle('local:enableMini', async () => {
+  try {
+    const L = local(); if (!L.exe()) await L.installEngine(progress);
+    if (!L.models().length) await L.downloadModel('qwen25-05b', progress);
+    const cfg = settings.local; if (!cfg.model || !L.models().some((m) => m.file === cfg.model)) cfg.model = L.models()[0].file;
+    cfg.enabled = true; ensureLocalProvider(); persist(); progress({ stage: 'done', text: 'Готово: локальная модель включена' }); return { ok: true };
+  } catch (e) { progress({ stage: 'error', text: e.name === 'AbortError' ? 'Отменено' : e.message }); return { ok: false, error: e.name === 'AbortError' ? 'Отменено' : e.message }; }
+});
+ipcMain.handle('local:installEngine', async () => { try { await local().installEngine(progress); progress({ stage: 'done', text: 'Движок установлен' }); return { ok: true }; } catch (e) { progress({ stage: 'error', text: e.message }); return { ok: false, error: e.message }; } });
+ipcMain.handle('local:download', async (_e, id) => {
+  try { const file = await local().downloadModel(id, progress); if (!settings.local.model) { settings.local.model = file; ensureLocalProvider(); persist(); } progress({ stage: 'done', text: 'Модель скачана' }); return { ok: true }; }
+  catch (e) { progress({ stage: 'error', text: e.name === 'AbortError' ? 'Отменено' : e.message }); return { ok: false, error: e.message }; }
+});
+ipcMain.handle('local:addFile', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Файл модели (.gguf)', properties: ['openFile'], filters: [{ name: 'GGUF', extensions: ['gguf'] }] });
+  if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
+  try { progress({ stage: 'model', text: 'Копирую модель…' }); const file = await local().addFile(r.filePaths[0]); settings.local.model = file; ensureLocalProvider(); persist(); progress({ stage: 'done', text: 'Модель добавлена и выбрана' }); return { ok: true, file }; }
+  catch (e) { progress({ stage: 'error', text: e.message }); return { ok: false, error: e.message }; }
+});
+ipcMain.handle('local:select', async (_e, file) => { await local().stop(); settings.local.model = file; ensureLocalProvider(); persist(); return { ok: true }; });
+ipcMain.handle('local:setEnabled', async (_e, on) => { settings.local.enabled = !!on; if (!on) await local().stop(); ensureLocalProvider(); persist(); return { ok: true }; });
+ipcMain.handle('local:remove', async (_e, file) => { await local().removeModel(file); if (settings.local.model === file) { settings.local.model = ''; ensureLocalProvider(); } persist(); return { ok: true }; });
+ipcMain.handle('local:cancel', () => { local().cancel(); return true; });
+ipcMain.handle('local:test', async () => { try { return { ok: true, ...(await local().test((ev) => progress({ stage: 'test', text: ev.text }))) }; } catch (e) { return { ok: false, error: e.message }; } });
 function buildMonitor() {
   const days = [], today = new Date(); const sumDay = (d) => { let i = 0, o = 0, r = 0; for (const e of Object.values((settings.ledger || {})[d] || {})) { i += e.in; o += e.out; r += e.req; } return { in: i, out: o, req: r }; };
   for (let k = 6; k >= 0; k--) { const d = new Date(today.getTime() - k * 864e5).toISOString().slice(0, 10); days.push({ date: d, ...sumDay(d) }); }
@@ -781,10 +893,11 @@ function buildMonitor() {
   const chatsAgg = {}; for (const [d, lc] of Object.entries(settings.ledgerChat || {})) if (wk.has(d)) for (const [id, e] of Object.entries(lc)) { const c = (chatsAgg[id] ||= { title: e.title, tok: 0 }); c.tok += e.in + e.out; c.title = e.title; }
   const fp = settings.providers.find((p) => p.builtin), fm = (fp && fp.models) || [];
   const hosts = Object.entries(quotaByHost).map(([host, q]) => ({ host, limited: q.limited })).filter((x) => x.limited);
-  return { days, providers: list, chats: Object.values(chatsAgg).sort((a, b) => b.tok - a.tok).slice(0, 8),
+  return { cooling: health.snapshot(), days, providers: list, chats: Object.values(chatsAgg).sort((a, b) => b.tok - a.tok).slice(0, 8),
     totals: { todayTok: days[6].in + days[6].out, todayReq: days[6].req, weekTok: days.reduce((n, x) => n + x.in + x.out, 0), weekReq: days.reduce((n, x) => n + x.req, 0) },
     free: { models: fm.length, checked: fm.filter((m) => m.check).length, working: fm.filter((m) => m.check && m.check.ok).length, tools: fm.filter((m) => m.check && m.check.ok && m.check.tools).length, limitedHosts: hosts } };
 }
+ipcMain.handle('health:reset', () => { health.reset(); return buildMonitor(); });
 ipcMain.handle('monitor:get', () => buildMonitor());
 ipcMain.handle('monitor:refresh', async () => {
   await Promise.all(settings.providers.filter((p) => p.apiKey && !p.builtin).map(async (p) => { try { const b = await quota.fetchBalance(p); if (b) balanceCache[p.id] = b; } catch { /* остаток не критичен */ } }));
@@ -869,7 +982,7 @@ tools.add({
 });
 // ---------- доступ агента к настройкам Jarvis ----------
 const SECURITY_KEYS = ['access', 'allowAdmin', 'fullAutonomy', 'redactSecrets', 'autoApproveFiles', 'fsScope', 'workspace', 'toolToggles'];
-const SETTINGS_DOC = 'Keys: language(auto|ru|en); accent(violet|blue|green|orange|pink); fontSize(sm|md|lg); sendKey(enter|ctrl-enter); reasoning(auto|off|low|medium|high); temperature(0..2 or null); maxTokens(256..64000); commandTimeoutSec(5..600); maxSteps(5..100); retryRounds(0..5); stepTimeoutSec(20..600); maxAgents(1..6); notify, stream, smartTools, memoryEnabled, skillsEnabled, fastFinish (booleans); customInstructions (string); auto:{enabled,...}; look:{icon 0..16, glass 0..100, bg plain|gradient|aurora, radius 8|16|22, glow, agentCursor}; live:{voice, rate 0.5..2, pauseMs, speak, subtitles, lang auto|ru|en|hy, voiceGender f|m, bargeIn, sounds, autoSpeak, vision, tts edge|eleven|windows, hotkey}; perf:{disableGpu}(needs restart).';
+const SETTINGS_DOC = 'Keys: language(auto|ru|en); accent(violet|blue|green|orange|pink); fontSize(sm|md|lg); sendKey(enter|ctrl-enter); reasoning(auto|off|low|medium|high); temperature(0..2 or null); maxTokens(256..64000); commandTimeoutSec(5..600); maxSteps(5..100); retryRounds(0..5); stepTimeoutSec(20..600); maxAgents(1..6); notify, stream, smartTools, memoryEnabled, skillsEnabled, skillsAuto, fastFinish (booleans); customInstructions (string); auto:{enabled,...}; look:{icon 0..16, glass 0..100, bg plain|gradient|aurora, radius 8|16|22, glow, agentCursor}; live:{voice, rate 0.5..2, pauseMs, speak, subtitles, lang auto|ru|en|hy, voiceGender f|m, bargeIn, sounds, autoSpeak, vision, tts edge|eleven|windows, hotkey}; perf:{disableGpu}(needs restart).';
 const compactSettings = () => {
   const s = stripNoisy(publicSettings());
   s.providers = s.providers.map((p) => ({ id: p.id, name: p.name, kind: p.kind, model: p.model, hasKey: p.hasKey, connected: p.connected !== false, models: (p.models || []).length, active: p.id === settings.activeProviderId }));
@@ -928,6 +1041,61 @@ tools.add({
   description: 'Open the Jarvis settings window on a section: providers, agent, voice, interface, skills, mcp, memory, security, data, cloud, monitor, diag.', schema: { type: 'object', properties: { tab: { type: 'string' } } }, summarize: (a) => a.tab || '',
   async run(a) { openSettingsWindow(a.tab || 'providers'); return 'Settings window opened.'; }
 });
+// ---------- Telegram: чтение входящих, ответы агента, инструменты ----------
+const tgS = { offset: 0, inbox: [], seen: {}, timer: null, busy: false, started: 0 };
+const tgCfg = () => settings.telegram || { chats: [] };
+function tgRestart() {
+  clearInterval(tgS.timer); tgS.timer = null; const c = tgCfg();
+  if (!c.enabled || !c.token) return;
+  tgS.started = Date.now(); tgS.timer = setInterval(tgPoll, 5000); if (tgS.timer.unref) tgS.timer.unref(); tgPoll();
+}
+async function tgPoll() {
+  if (tgS.busy) return; tgS.busy = true;
+  try {
+    const c = tgCfg();
+    for (const u of await tg.getUpdates(c.token, tgS.offset)) {
+      tgS.offset = u.update_id + 1; const m = tg.parseUpdate(u); if (!m) continue;
+      tgS.seen[m.chat.id] = { ...m.chat, last: m.date };
+      if (!tg.isAllowed(c, m.chat.id) || !m.text) continue;
+      tgS.inbox.push(m); if (tgS.inbox.length > 100) tgS.inbox.shift();
+      if (c.autoReply && m.date > tgS.started - 120000 && !/^\/(start|help)\b/i.test(m.text)) tgAutoReply(m);
+    }
+  } catch { /* нет сети: повторим */ } finally { tgS.busy = false; }
+}
+function tgAutoReply(m) {                                  // сообщение из разрешённого чата → агент выполняет задание и отвечает в чат
+  const c = tgCfg(); c.chatMap ||= {};
+  let chat = c.chatMap[m.chat.id] ? getChat(c.chatMap[m.chat.id]) : null;
+  if (!chat) { chat = ensureChat(crypto.randomBytes(8).toString('hex')); chat.agent = { name: 'Telegram · ' + m.chat.title, role: 'You receive tasks from Telegram. Reply concisely: your final message is sent back to the Telegram chat.', main: false, parentId: '', providerId: '', model: '' }; chat.title = chat.agent.name; chat.updated = Date.now(); store.saveChat(chat); c.chatMap[m.chat.id] = chat.id; persist(); send('chats:update', store.listChats()); }
+  const r = startRun({ chatId: chat.id, text: `[Telegram, ${m.from || m.chat.title}] ${m.text}` });
+  if (!r.ok) { tg.sendMessage(c.token, m.chat.id, 'Jarvis сейчас занят: ' + r.error).catch(() => {}); return; }
+  r.done.then((text) => tg.sendMessage(c.token, m.chat.id, String(text || 'Готово.')).catch(() => {}));
+}
+ipcMain.handle('tg:test', async () => { try { const me = await tg.getMe(tgCfg().token); return { ok: true, bot: '@' + me.username, name: me.first_name }; } catch (e) { return { ok: false, error: e.message }; } });
+ipcMain.handle('tg:discover', async () => {
+  try { if (!tgS.timer) { for (const u of await tg.getUpdates(tgCfg().token, tgS.offset)) { tgS.offset = u.update_id + 1; const m = tg.parseUpdate(u); if (m) tgS.seen[m.chat.id] = { ...m.chat, last: m.date }; } } else await tgPoll(); }
+  catch (e) { return { ok: false, error: e.message, chats: [] }; }
+  return { ok: true, chats: Object.values(tgS.seen).sort((a, b) => b.last - a.last) };
+});
+ipcMain.handle('tg:sendTest', async (_e, id) => { try { await tg.sendMessage(tgCfg().token, id, 'Jarvis подключён к этому чату.'); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } });
+tools.add({
+  name: 'telegram_send', category: 'general', danger: true,
+  description: 'Send a message to a Telegram chat or channel via the configured bot. Only chats allowed in Jarvis settings work. chat: id, @username or title (default: the first allowed chat).', schema: { type: 'object', properties: { text: { type: 'string' }, chat: { type: 'string' } }, required: ['text'] },
+  summarize: (a) => String(a.text || '').slice(0, 60), preview: (a) => { const c = tg.resolveChat(tgCfg(), a.chat); return `Отправить в Telegram${c ? ' · ' + c.title : ''}:\n\n${String(a.text || '').slice(0, 600)}`; },
+  async run(a) {
+    const cfg = tgCfg(); if (!cfg.token) return 'ERROR: Telegram bot is not configured (Settings → Telegram).';
+    const c = tg.resolveChat(cfg, a.chat); if (!c) return cfg.chats.length ? `ERROR: chat not allowed. Allowed: ${cfg.chats.map((x) => x.title).join(', ')}` : 'ERROR: no allowed chats configured (Settings → Telegram).';
+    try { const ids = await tg.sendMessage(cfg.token, c.id, a.text); return `Sent to "${c.title}" (${ids.length} message${ids.length > 1 ? 's' : ''}).`; } catch (e) { return 'ERROR: ' + e.message; }
+  }
+});
+tools.add({
+  name: 'telegram_read', category: 'general', danger: false,
+  description: 'Read recent incoming Telegram messages from the allowed chats (newest last). Needs the bot enabled in settings.', schema: { type: 'object', properties: { limit: { type: 'integer' }, chat: { type: 'string' } } }, summarize: (a) => a.chat || '',
+  async run(a) {
+    const cfg = tgCfg(); if (!cfg.enabled || !cfg.token) return 'ERROR: Telegram bot is not enabled (Settings → Telegram).';
+    const c = a.chat ? tg.resolveChat(cfg, a.chat) : null, list = tgS.inbox.filter((m) => !c || m.chat.id === String(c.id)).slice(-Math.max(1, Math.min(50, a.limit || 15)));
+    return list.length ? list.map((m) => `[${new Date(m.date).toLocaleString('ru-RU')}] ${m.chat.title} · ${m.from}: ${m.text}`).join('\n') : 'No new messages.';
+  }
+});
 ipcMain.handle('app:version', () => app.getVersion());
 ipcMain.handle('clipboard:write', async (_e, text) => {          // запись с проверкой: буфер на Windows может быть занят другой программой
   const t = String(text ?? ''), norm = (s) => String(s).replace(/\r\n/g, '\n');
@@ -974,7 +1142,7 @@ function registerHotkey() {
 
 // ---------- IPC: навыки (Skills) ----------
 
-const skillsState = () => ({ enabled: settings.skillsEnabled !== false, dir: skillsDir, items: skillsLib.scanSkills([skillsDir]).map((s) => ({ id: s.id, name: s.name, description: s.description, enabled: !(settings.skillsDisabled || []).includes(s.id), uses: ((settings.skillStats || {})[s.id] || {}).n || 0, last: ((settings.skillStats || {})[s.id] || {}).last || 0 })) });
+const skillsState = () => ({ enabled: settings.skillsEnabled !== false, auto: settings.skillsAuto !== false, dir: skillsDir, items: skillsLib.scanSkills([skillsDir]).map((s) => ({ id: s.id, name: s.name, description: s.description, enabled: !(settings.skillsDisabled || []).includes(s.id), uses: ((settings.skillStats || {})[s.id] || {}).n || 0, last: ((settings.skillStats || {})[s.id] || {}).last || 0 })) });
 ipcMain.handle('skills:list', () => skillsState());
 ipcMain.handle('skills:toggle', (_e, { id, enabled }) => {
   const set = new Set(settings.skillsDisabled || []); enabled ? set.delete(id) : set.add(id); settings.skillsDisabled = [...set]; persist(); return skillsState();
@@ -1043,7 +1211,7 @@ ipcMain.handle('mcp:save', async (_e, s) => {
   Object.assign(cur, { name: String(s.name || '').trim() || 'server', command: String(s.command || '').trim(), args: splitArgs(s.args), trusted: !!s.trusted, enabled: s.enabled !== false });
   if (s.env && typeof s.env === 'object') cur.env = Object.fromEntries(Object.entries(s.env).filter(([k]) => k));
   persist();
-  if (cur.enabled && cur.command) mcpMgr.connect(cur).catch(() => {}); else await mcpMgr.disconnect(cur.id);
+  if (cur.enabled && (cur.command || cur.url)) mcpMgr.connect(cur).catch(() => {}); else await mcpMgr.disconnect(cur.id);
   return mcpState();
 });
 ipcMain.handle('mcp:remove', async (_e, id) => { await mcpMgr.disconnect(id); settings.mcp.servers = settings.mcp.servers.filter((s) => s.id !== id); persist(); return mcpState(); });
@@ -1147,6 +1315,7 @@ function createWindow() {
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(() => {
   overlay = createOverlay({ BrowserWindow, screen, enabled: () => settings.look && settings.look.agentCursor !== false, solid: GPU_OFF, nameOf: (id) => (chats.get(id) && chats.get(id).agent && chats.get(id).agent.name) || 'Jarvis' });
+  const tt = setTimeout(() => { tgRestart(); verifyAll(); }, 4000); if (tt.unref) tt.unref();
   const st = setTimeout(() => { schedStartup(); const iv = setInterval(schedTick, 15000); if (iv.unref) iv.unref(); }, 3000); if (st.unref) st.unref();
   settings = store.loadSettings();
   ensureOrbit();
@@ -1165,6 +1334,6 @@ app.whenReady().then(() => {
   if (orbitP && !process.env.ORBIT_TEST) setTimeout(() => { runCheck(orbitP, 'orbit').then(persist).catch(() => {}); }, 2500).unref?.();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
-app.on('before-quit', () => { try { mcpMgr.stopAll(); overlay && overlay.clear(); } catch { /* ок */ } });
+app.on('before-quit', () => { try { mcpMgr.stopAll(); overlay && overlay.clear(); localInst && localInst.stop(); } catch { /* ок */ } });
 app.on('will-quit', () => { try { electron.globalShortcut?.unregisterAll(); } catch { /* ок */ } setTimeout(() => app.exit(0), 2500); });   // страховка: не оставаться в диспетчере задач
 app.on('window-all-closed', () => { for (const r of runs.values()) r.ac.abort(); mcpMgr.stopAll(); app.quit(); });

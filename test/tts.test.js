@@ -15,7 +15,7 @@ test('edge returns audio and uses right voice', async () => {
 });
 test('falls back (null) when everything fails or windows chosen', async () => {
   const Bad = class extends EventEmitter { constructor() { super(); setImmediate(() => this.emit('error', new Error('x'))); } send() {} close() {} };
-  assert.equal(await t.speak('hi', { tts: 'edge' }, { WS: Bad }), null);
+  assert.equal(await t.speak('hi', { tts: 'edge' }, { WS: Bad, fetch: async () => { throw new Error('нет сети'); } }), null);
   assert.equal(await t.speak('hi', { tts: 'windows' }), null);
 });
 test('eleven with key, falls back to edge on failure', async () => {

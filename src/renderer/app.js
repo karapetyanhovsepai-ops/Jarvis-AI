@@ -98,6 +98,11 @@
     .filter((p) => p.autoInclude !== false && p.connected !== false)
     .reduce((n, p) => n + (p.models || []).filter((m) => m.check && m.check.ok && m.check.tools).length, 0);
   const ACCENTS = { violet: ['#8c6cf5', '#a88bff'], blue: ['#4c8dff', '#7fb0ff'], green: ['#2fb67a', '#5fd6a0'], orange: ['#e8883a', '#f5ab6b'], pink: ['#e0589a', '#f287bd'] };
+  function applyBrand() {                              // режим «без вопросов»: всё красное и имя Altron
+    const red = !!S.settings.fullAutonomy && S.settings.access !== 'readonly', name = red ? 'Altron' : (S.settings.look && S.settings.look.name) || 'Jarvis';
+    document.documentElement.classList.toggle('altron', red); document.title = name;
+    const bt = $('brandText'); if (bt) { const i = document.createElement('i'); i.textContent = name.slice(0, 3); bt.replaceChildren(i, name.slice(3)); }
+  }
   function applyLook() {
     const lk = S.settings.look || {}, root = document.documentElement;
     root.classList.toggle('glass', (lk.glass || 0) > 0); root.classList.toggle('glow', lk.glow !== false);
@@ -108,7 +113,10 @@
     if (api.appVersion && $('snavVer') && !$('snavVer').textContent) api.appVersion().then((v) => { $('snavVer').textContent = 'Jarvis v' + v; });
     if (api.setZoom) api.setZoom({ sm: 0.92, md: 1, lg: 1.12 }[S.settings.fontSize] || 1);
     const a = ACCENTS[S.settings.accent] || ACCENTS.violet;
-    document.documentElement.style.setProperty('--accent', a[0]); document.documentElement.style.setProperty('--accent2', a[1]);
+    const lc = S.settings.look || {};
+    document.documentElement.style.setProperty('--accent', lc.color || a[0]); document.documentElement.style.setProperty('--accent2', lc.color || a[1]);
+    document.body.style.fontFamily = { serif: 'Georgia, serif', mono: 'Consolas, monospace', system: '"Segoe UI", sans-serif' }[lc.font] || '';
+    document.documentElement.classList.toggle('side-right', lc.side === 'right'); applyBrand();
   }
 
   function renderChrome() {
@@ -127,6 +135,7 @@
     $('wsChip').title = 'Рабочая папка агента: ' + S.workspace;
     $('accessLabel').textContent = S.settings.access === 'readonly' ? 'Только чтение' : S.settings.fullAutonomy ? 'Без вопросов' : 'Полный доступ';
     $('accessChip').classList.toggle('danger', !!S.settings.fullAutonomy && S.settings.access !== 'readonly');
+    applyBrand();
     const needProvider = !auto && (!p || !p.model);
     $('welcomeConnect').hidden = !needProvider;
     const own = (S.settings.providers || []).filter((x) => !x.builtin && x.connected !== false), fp = (S.settings.providers || []).find((x) => x.builtin), wf = $('welcomeFree');
@@ -313,40 +322,100 @@
     const r = await api.send({ chatId: id, text });
     if (!r.ok) { S.runs.delete(id); syncRunning(); toast(r.error); refreshAgents(); }
   }
+  // Экран агентов: слева список (поиск, группы), справа выбранный агент (настройки, история, чат)
+  const AG = { sel: '', q: '', drafts: {}, built: null, histKey: '' };
+  const agList = () => S.chats.filter((c) => c.agent);
+  const paused = () => (S.paused = S.paused || {});
+  function agStop(id, pause) {
+    if (pause) paused()[id] = true; else delete paused()[id];
+    api.stop({ chatId: id }).catch(() => {}); S.runs.delete(id); syncRunning(); renderAgents();
+  }
+  async function agSend(id, text) { delete paused()[id]; await sendToAgent(id, text); AG.histKey = ''; renderAgents(); }
+  const agResume = (id) => agSend(id, 'Продолжай с того места, где остановился.');
   function renderAgents() {
-    const box = $('agentsView'), list = S.chats.filter((c) => c.agent), maxA = (S.settings.maxAgents || 3);
-    box.innerHTML = '';
-    const task = h('textarea', { class: 'ctl', rows: 3, placeholder: 'Опишите большую задачу: главный агент разобьёт её на части и раздаст помощникам…' });
-    const mainProv = provSelect('');
-    const mainA = list.find((c) => c.agent.main);
-    if (mainA && mainA.agent.providerId) mainProv.value = mainA.agent.providerId + '|' + mainA.agent.model;
-    box.append(h('div', { class: 'ag-head' }, h('div', {}, h('h2', {}, 'Агенты'), h('div', { class: 'd' }, `Работают одновременно: ${S.runs.size} из ${maxA}. Лимит меняется в Настройки → Агент.`)),
-      h('div', { class: 'ag-btns' }, S.runs.size ? h('button', { class: 'btn danger', onclick: () => { api.stop({}); S.runs.clear(); syncRunning(); renderAgents(); } }, 'Остановить всех') : null, h('button', { class: 'btn', onclick: () => openAgentDialog() }, '＋ Добавить агента'))));
-    box.append(h('div', { class: 'ag-main' }, h('div', { class: 't' }, 'Главная задача'), task,
+    const box = $('agentsView');
+    if (!box.querySelector('.ag-split')) {
+      box.innerHTML = ''; AG.built = null;
+      const search = h('input', { class: 'ctl ag-search', placeholder: 'Поиск агента…', value: AG.q, oninput: (e) => { AG.q = e.target.value; renderAgList(); } });
+      box.append(h('div', { class: 'ag-split' }, h('aside', { class: 'ag-side' }, search, h('div', { class: 'ag-btns ag-all' }), h('div', { class: 'ag-list' })), h('div', { class: 'ag-detail' })));
+    }
+    if (AG.sel && !agList().some((c) => c.id === AG.sel)) AG.sel = '';
+    renderAgList(); renderAgDetail();
+  }
+  function renderAgList() {
+    const box = $('agentsView'), q = AG.q.trim().toLowerCase(), all = agList(), maxA = S.settings.maxAgents || 3;
+    const acts = box.querySelector('.ag-all'); acts.innerHTML = '';
+    const waiting = all.filter((c) => paused()[c.id]);
+    acts.append(...[h('button', { class: 'btn sm', onclick: () => openAgentDialog() }, '＋ Агент'),
+      waiting.length ? h('button', { class: 'btn sm primary', onclick: async () => { for (const c of waiting.slice(0, Math.max(0, maxA - S.runs.size))) await agResume(c.id); } }, 'Запустить всех') : null,
+      S.runs.size ? h('button', { class: 'btn sm', onclick: () => { for (const id of [...S.runs]) if (all.some((c) => c.id === id)) agStop(id, true); } }, 'Пауза всех') : null,
+      S.runs.size ? h('button', { class: 'btn sm danger', onclick: () => { api.stop({}); S.runs.clear(); S.paused = {}; syncRunning(); renderAgents(); } }, 'Стоп всех') : null].filter(Boolean));
+    const list = box.querySelector('.ag-list'); list.innerHTML = '';
+    list.append(h('button', { class: 'ag-item' + (!AG.sel ? ' on' : ''), onclick: () => { AG.sel = ''; renderAgents(); } }, h('b', {}, '★ Главная задача'), h('span', { class: 'd' }, `Работают: ${S.runs.size} из ${maxA}`)));
+    const found = all.filter((c) => !q || `${c.agent.name} ${c.agent.role} ${c.agent.group || ''}`.toLowerCase().includes(q))
+      .sort((a, b) => String(a.agent.group || '').localeCompare(String(b.agent.group || '')) || (b.agent.main - a.agent.main) || b.updated - a.updated);
+    let group = null;
+    for (const c of found) {
+      const g = c.agent.group || 'Без группы';
+      if (g !== group) { group = g; list.append(h('div', { class: 'ag-group' }, g)); }
+      const run = S.runs.has(c.id);
+      list.append(h('button', { class: 'ag-item' + (AG.sel === c.id ? ' on' : ''), onclick: () => { AG.sel = c.id; renderAgents(); } },
+        h('div', { class: 'ag-title' }, h('i', { class: 'ag-dot' + (run ? ' on' : '') }), h('b', {}, c.agent.name), c.agent.main ? h('span', { class: 'free' }, 'главный') : null),
+        h('span', { class: 'd' }, run ? (S.agentStatus[c.id] || 'Работает…') : paused()[c.id] ? 'На паузе' : 'Готов')));
+    }
+  }
+  function renderAgDetail() {
+    const pane = $('agentsView').querySelector('.ag-detail'), c = agList().find((x) => x.id === AG.sel);
+    if (AG.built !== (c ? c.id : '')) { AG.built = c ? c.id : ''; AG.histKey = ''; pane.innerHTML = ''; if (c) buildAgent(pane, c); else buildMain(pane); }
+    if (c) updateAgent(pane, c);
+  }
+  function buildMain(pane) {
+    const task = h('textarea', { class: 'ctl', rows: 4, placeholder: 'Опишите большую задачу: главный агент разобьёт её на части и раздаст помощникам…', oninput: (e) => { AG.drafts.main = e.target.value; } });
+    task.value = AG.drafts.main || '';
+    const mainA = agList().find((c) => c.agent.main), mainProv = provSelect(mainA && mainA.agent.providerId ? mainA.agent.providerId + '|' + mainA.agent.model : '');
+    pane.append(h('div', { class: 'ag-main' }, h('div', { class: 't' }, 'Главная задача'), task,
       h('div', { class: 'ag-row' }, h('div', { class: 'field', style: 'flex:1;margin:0' }, h('label', {}, 'Модель главного агента'), mainProv),
         h('button', { class: 'btn primary', onclick: async () => {
           const text = task.value.trim(); if (!text) return toast('Опишите задачу');
-          let id = mainA && !S.runs.has(mainA.id) ? mainA.id : null;
+          const cur = agList().find((c) => c.agent.main); let id = cur && !S.runs.has(cur.id) ? cur.id : null;
           if (!id) { const r = await api.agentCreate({ name: 'Главный агент', main: true, ...splitProv(mainProv.value) }); S.chats = r.chats; id = r.id; }
           else if (mainProv.value) await api.agentUpdate({ id, ...splitProv(mainProv.value) });
-          task.value = ''; await sendToAgent(id, text); renderAgents();
+          AG.drafts.main = ''; AG.sel = id; await agSend(id, text);
         } }, 'Запустить главного агента'))));
-    if (!list.length) box.append(h('div', { class: 'hint' }, 'Агентов пока нет. Добавьте помощника с ролью и заданием или дайте задачу главному: он сам создаст помощников и распределит работу.'));
-    const grid = h('div', { class: 'ag-grid' });
-    for (const c of list.sort((a, b) => (b.agent.main - a.agent.main) || b.updated - a.updated)) {
-      const run = S.runs.has(c.id), a = c.agent, parent = a.parentId ? (S.chats.find((x) => x.id === a.parentId) || {}).title : '';
-      const pv = a.providerId ? ((S.settings.providers.find((p) => p.id === a.providerId) || {}).name || '?') + (a.model ? ' · ' + a.model : '') : 'как в чате';
-      grid.append(h('div', { class: 'ag-card' + (run ? ' run' : '') },
-        h('div', { class: 'ag-title' }, h('i', { class: 'ag-dot' + (run ? ' on' : '') }), h('b', {}, a.name), a.main ? h('span', { class: 'free' }, 'главный') : null, parent ? h('span', { class: 'free', title: 'Создан главным агентом' }, 'помощник') : null),
-        a.role ? h('div', { class: 'd ag-role' }, a.role) : null,
-        h('div', { class: 'd' }, 'Модель: ' + pv), h('div', { class: 'd' }, run ? (S.agentStatus[c.id] || 'Работает…') : (c.tokens ? `Готов · ≈ ${c.tokens} токенов` : 'Готов')),
-        h('div', { class: 'ag-btns' },
-          h('button', { class: 'btn sm', onclick: () => { setView('chats'); openChat(c.id); } }, 'Открыть'),
-          run ? h('button', { class: 'btn sm danger', onclick: () => api.stop({ chatId: c.id }) }, 'Стоп')
-            : h('button', { class: 'btn sm primary', onclick: async () => { const t = await askText('Задача для «' + a.name + '»', '', true); if (t) { await sendToAgent(c.id, t); } } }, 'Задача…'),
-          h('button', { class: 'btn sm', onclick: async () => { if (confirm('Удалить агента «' + a.name + '» и его историю?')) { S.runs.delete(c.id); S.chats = await api.deleteChat(c.id); renderAgents(); } } }, 'Удалить'))));
+  }
+  function buildAgent(pane, c) {
+    const a = c.agent, id = c.id;
+    const name = h('input', { class: 'ctl', value: a.name }), role = h('input', { class: 'ctl', value: a.role || '' }), group = h('input', { class: 'ctl', value: a.group || '', placeholder: 'Например: Работа' });
+    const prov = provSelect(a.providerId ? a.providerId + '|' + a.model : '');
+    const field = (t, el) => h('div', { class: 'field' }, h('label', {}, t), el);
+    const task = h('textarea', { class: 'ctl', rows: 2, placeholder: 'Сообщение агенту (Enter — отправить)', oninput: (e) => { AG.drafts[id] = e.target.value; },
+      onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } } });
+    task.value = AG.drafts[id] || '';
+    const submit = async () => { const t = task.value.trim(); if (!t) return; if (S.runs.has(id)) return toast('Агент ещё работает'); task.value = ''; AG.drafts[id] = ''; await agSend(id, t); };
+    pane.append(h('div', { class: 'ag-form' }, field('Имя', name), field('Роль', role), field('Группа', group), field('Модель', prov)),
+      h('div', { class: 'ag-btns' }, h('button', { class: 'btn sm primary', onclick: async () => { S.chats = await api.agentUpdate({ id, name: name.value, role: role.value, group: group.value, ...splitProv(prov.value) }); toast('Сохранено'); renderAgents(); } }, 'Сохранить'),
+        h('button', { class: 'btn sm', onclick: async () => { const r = await api.agentCreate({ name: name.value + ' (копия)', role: role.value, group: group.value, ...splitProv(prov.value) }); S.chats = r.chats; AG.sel = r.id; renderAgents(); } }, 'Копия'),
+        h('button', { class: 'btn sm', onclick: async () => { if (!confirm('Удалить агента «' + a.name + '» и его историю?')) return; S.runs.delete(id); delete paused()[id]; S.chats = await api.deleteChat(id); AG.sel = ''; syncRunning(); renderAgents(); } }, 'Удалить'),
+        h('span', { class: 'ag-run' })),
+      h('div', { class: 'ag-hist' }),
+      h('div', { class: 'ag-row' }, task, h('button', { class: 'btn primary', onclick: submit }, 'Отправить')));
+  }
+  async function updateAgent(pane, c) {
+    const id = c.id, run = S.runs.has(id), ctl = pane.querySelector('.ag-run'); ctl.innerHTML = '';
+    if (run) ctl.append(h('button', { class: 'btn sm', onclick: () => agStop(id, true) }, 'Пауза'), h('button', { class: 'btn sm danger', onclick: () => agStop(id, false) }, 'Стоп'));
+    else if (paused()[id]) ctl.append(h('button', { class: 'btn sm primary', onclick: () => agResume(id) }, 'Продолжить'));
+    const key = `${id}|${run}|${c.updated}|${S.agentStatus[id] || ''}`; if (key === AG.histKey) return; AG.histKey = key;
+    const chat = await api.getChat(id); if (AG.sel !== id) return;
+    const box = pane.querySelector('.ag-hist'); if (!box) return; box.innerHTML = '';
+    for (const m of (chat && chat.history) || []) {
+      if (!m.text || (m.role !== 'user' && m.role !== 'assistant')) continue;
+      const el = h('div', { class: 'msg ' + (m.role === 'user' ? 'user' : 'ai') });
+      if (m.role === 'user') el.textContent = m.text; else el.innerHTML = md(m.text);
+      box.append(el);
     }
-    box.append(grid);
+    if (!box.children.length) box.append(h('div', { class: 'hint' }, 'История пуста. Напишите агенту первое задание.'));
+    if (run) box.append(h('div', { class: 'note' }, S.agentStatus[id] || 'Работает…'));
+    box.scrollTop = box.scrollHeight;
   }
   // ---------- расписание: отложенные и повторяющиеся задания ----------
   S.sched = [];
@@ -815,7 +884,8 @@
 
     wrap.append(
       h('h3', { class: 'sh' }, 'Навыки (Skills)'),
-      sRow('Навыки включены', 'Навык — папка с файлом SKILL.md (формат, общий с Claude и Codex). Модель видит только название и описание, а полный текст загружает, когда он нужен.', sSwitch(sk.enabled, async (v) => { await saveSet({ skillsEnabled: v }); renderSettings(); })));
+      sRow('Навыки включены', 'Навык — папка с файлом SKILL.md (формат, общий с Claude и Codex). Модель видит только название и описание, а полный текст загружает, когда он нужен.', sSwitch(sk.enabled, async (v) => { await saveSet({ skillsEnabled: v }); renderSettings(); })),
+      sRow('Автоматический выбор навыков', 'Сразу работает только поиск: агент сам находит нужный навык и загружает только его. Экономит токены. Если выключить, названия и описания включённых навыков отправляются модели с запросом.', sSwitch(sk.auto !== false, async (v) => { await saveSet({ skillsAuto: v }); renderSettings(); })));
     wrap.append(h('div', { class: 'hint' }, 'Как это работает: Jarvis сам подбирает навык под задачу. Если навыков много, в запрос идут только 5 самых подходящих к вашему сообщению, остальные он ищет по запросу. Полный текст навыка загружается только когда он нужен. Рядом с навыком видно, сколько раз он использован.'));
     const skUi = (extUi.skUi ||= { q: '', state: 'all', sort: 'name', limit: 40 });
     const count = h('div', { class: 'skills-count' }), listBox = h('div', { class: 'skills-list' });
@@ -855,7 +925,7 @@
     for (const s of mc.servers) {
       const st = mc.status.find((x) => x.id === s.id);
       const chip = st ? h('span', { class: 'chipst ' + ({ ready: 'st-good', starting: 'st-run', error: 'st-bad' }[st.state] || 'st-none'), title: st.error || '' }, { ready: `работает · инструментов: ${st.tools}`, starting: 'запуск…', error: 'ошибка', off: 'выключен' }[st.state] || st.state) : h('span', { class: 'chipst st-none' }, 'выключен');
-      wrap.append(h('div', { class: 'sec-row' }, h('div', {}, h('div', { class: 't' }, s.name, ' ', chip), h('div', { class: 'd' }, `${s.command} ${(s.args || []).join(' ')}`), st && st.error ? h('div', { class: 'd', style: 'color:var(--red)' }, st.error) : null),
+      wrap.append(h('div', { class: 'sec-row' }, h('div', {}, h('div', { class: 't' }, s.name, ' ', chip), h('div', { class: 'd' }, s.url || `${s.command} ${(s.args || []).join(' ')}`), st && st.error ? h('div', { class: 'd', style: 'color:var(--red)' }, st.error) : null),
         h('div', { class: 'actions' },
           h('label', { class: 'chk', title: 'Включить / выключить' }, sSwitch(s.enabled !== false, async (v) => { extUi.mcp = await api.mcpToggle({ id: s.id, enabled: v }); renderSettings(); })),
           h('label', { class: 'chk', title: 'Выполнять вызовы без подтверждения' }, h('input', { type: 'checkbox', checked: !!s.trusted, onchange: async (e) => { await api.mcpSave({ ...s, args: s.args, trusted: e.target.checked }); } }), 'доверять'),
@@ -933,6 +1003,11 @@
     const max = Math.max(1, ...m.days.map((d) => d.in + d.out));
     wrap.append(h('h3', { class: 'sh' }, 'Токены по дням'), h('div', { class: 'bars' }, ...m.days.map((d) => h('div', { class: 'bar-col', title: `${d.date}\nотправлено ${d.in}, получено ${d.out}, запросов ${d.req}` },
       h('div', { class: 'bar-v' }, d.in + d.out ? f(d.in + d.out) : ''), h('div', { class: 'bar', style: `height:${Math.max(2, Math.round(((d.in + d.out) / max) * 100))}px` }), h('div', { class: 'bar-l' }, d.date.slice(5))))));
+    if (m.cooling && m.cooling.length) {
+      wrap.append(h('h3', { class: 'sh' }, 'Временно отложены авто-режимом'));
+      for (const c of m.cooling) wrap.append(h('div', { class: 'sec-row' }, h('div', {}, h('div', { class: 't' }, c.name + (c.model ? ' · ' + c.model : ' (весь провайдер)')), h('div', { class: 'd', title: c.detail || '' }, `${c.reason} · до ${new Date(c.until).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`))));
+      wrap.append(h('div', { class: 'actions' }, h('button', { class: 'btn sm', onclick: async () => { await api.healthReset(); renderSettings(); } }, 'Сбросить паузы')));
+    }
     wrap.append(h('h3', { class: 'sh' }, 'Провайдеры: расход и остаток'));
     if (!m.providers.length) wrap.append(h('div', { class: 'hint' }, 'Пока нет данных: отправьте несколько сообщений.'));
     for (const p of m.providers) {
@@ -949,6 +1024,79 @@
     const fr = m.free;
     wrap.append(h('h3', { class: 'sh' }, 'Бесплатный пул Jarvis (без ключей)'), h('div', { class: 'sec-row' }, h('div', {}, h('div', { class: 't' }, fr.checked ? `Работает моделей: ${fr.working} из ${fr.models}, с инструментами ПК: ${fr.tools}` : `Моделей в пуле: ${fr.models || '—'} (проверка ещё не запускалась)`),
       h('div', { class: 'd' }, 'Подходит для вопросов, текста, кода и простых действий на ПК. Лимиты бесплатных сервисов не фиксированы и не сообщаются: при перегрузке Jarvis сам переходит на другую модель. Для длинных задач подключите свой провайдер.' + (fr.limitedHosts.length ? ' Лимиты за сеанс: ' + fr.limitedHosts.map((x) => `${x.host} ×${x.limited}`).join(', ') + '.' : '')))));
+  }
+
+  // ---------- локальная модель ----------
+  const locUi = { prog: null, busy: false, msg: null, onlyOk: false };
+  const fmtMB = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + ' ГБ' : Math.round(n / 1e6) + ' МБ');
+  function updateLocalProg() {
+    const box = $('locProg'); if (!box) return; const p = locUi.prog; box.hidden = !p; if (!p) return;
+    box.querySelector('.lp-t').textContent = p.text + (p.total ? ` · ${fmtMB(p.done)} из ${fmtMB(p.total)}` : '');
+    const bar = box.querySelector('.meter > div'); bar.style.width = p.total ? Math.min(100, Math.round(p.done / p.total * 100)) + '%' : (p.stage === 'done' ? '100%' : '30%');
+    box.classList.toggle('bad', p.stage === 'error');
+  }
+  async function renderLocal(body) {
+    const wrap = h('div', { class: 'secbody' }); body.append(wrap);
+    const st = await api.localState(), cfg = st.cfg || {}, run = async (fn) => { locUi.busy = true; locUi.msg = null; renderSettings(); const r = await fn(); locUi.busy = false; if (r && r.ok === false && !r.canceled) locUi.msg = { kind: 'bad', text: r.error }; locUi.prog = (r && r.ok) ? { text: 'Готово', stage: 'done' } : locUi.prog; renderSettings(); };
+    wrap.append(h('div', { class: 'hint' }, 'Маленькая модель работает прямо на вашем ПК, без интернета и ключей. Авто-режим использует её для самых простых вопросов, а при обычной работе агент пользуется онлайн-моделями. На слабом процессоре она отвечает медленно (несколько слов в секунду), зато бесплатно и приватно. Нужно 0,5–2 ГБ свободной памяти.'),
+      h('div', { class: 'hint' }, `Ваш процессор: ${st.cpu.avx2 ? 'AVX2' : st.cpu.avx ? 'AVX' : 'без AVX (старый)'} — ${st.cpu.avx || st.cpu.avx2 ? 'подойдёт обычная сборка движка' : 'будет скачана специальная сборка для старых процессоров'}.`),
+      h('div', { class: 'sec-row' }, h('div', {}, h('div', { class: 't' }, 'Использовать локальную модель'), h('div', { class: 'd' }, !st.engine ? 'Движок ещё не установлен.' : !st.models.length ? 'Нет ни одной модели.' : cfg.enabled ? `Включена: ${cfg.model.replace(/\.gguf$/i, '')}. Запускается при первом вопросе и выключается через 10 минут простоя.` : 'Выключена.')),
+        sSwitch(!!cfg.enabled, async (v) => { if (v && (!st.engine || !st.models.length)) { toast('Сначала нажмите «Включить маленькую модель»'); renderSettings(); return; } await api.localSetEnabled(v); renderSettings(); })));
+    wrap.append(h('div', { class: 'locprog', id: 'locProg', hidden: true }, h('div', { class: 'lp-t d' }), h('div', { class: 'meter' }, h('div', { style: 'width:0' })), locUi.busy ? h('button', { class: 'btn sm', onclick: () => api.localCancel() }, 'Отмена') : null));
+    if (locUi.msg) wrap.append(h('div', { class: 'hint bad' }, locUi.msg.text));
+    wrap.append(h('div', { class: 'actions', style: 'margin:12px 0' },
+      h('button', { class: 'btn primary', disabled: locUi.busy, onclick: () => run(() => api.localEnableMini()) }, st.engine && st.models.length ? 'Включить и проверить модель' : 'Включить маленькую модель (скачать и установить)'),
+      h('button', { class: 'btn', disabled: locUi.busy, onclick: () => run(() => api.localAddFile()) }, 'Добавить файл модели (.gguf)…'),
+      st.engine && st.models.length ? h('button', { class: 'btn', disabled: locUi.busy, onclick: async (e) => { e.target.disabled = true; e.target.textContent = 'Проверяю…'; const r = await api.localTest(); locUi.msg = r.ok ? { kind: 'ok', text: `Ответ модели: «${r.text}» (${(r.ms / 1000).toFixed(1)} с)` } : { kind: 'bad', text: r.error }; renderSettings(); } }, 'Проверить ответ') : null));
+    if (locUi.msg && locUi.msg.kind === 'ok') wrap.append(h('div', { class: 'hint ok' }, locUi.msg.text));
+    if (st.models.length) { wrap.append(h('h3', { class: 'sh' }, 'Установленные модели'));
+      for (const m of st.models) wrap.append(h('div', { class: 'sec-row' }, h('div', {}, h('div', { class: 't' }, m.name, cfg.model === m.file ? h('span', { class: 'free', style: 'margin-left:8px' }, 'выбрана') : null), h('div', { class: 'd' }, fmtMB(m.size))),
+        h('div', { class: 'actions' }, cfg.model === m.file ? null : h('button', { class: 'btn sm', onclick: async () => { await api.localSelect(m.file); renderSettings(); } }, 'Выбрать'),
+          h('button', { class: 'btn sm danger', onclick: async () => { if (confirm('Удалить файл модели с диска?')) { await api.localRemove(m.file); renderSettings(); } } }, 'Удалить')))); }
+    const pc = st.pc;
+    wrap.append(h('h3', { class: 'sh' }, 'Проверка вашего ПК'),
+      h('div', { class: 'pc-grid' },
+        ...[['Память', `${pc.ramTotalGB.toFixed(1)} ГБ, свободно ${pc.ramFreeGB.toFixed(1)} ГБ`], ['Процессор', `${pc.cpuName || '—'} · ${pc.cores} ядер`], ['Видеокарта', (pc.gpu.name || '—') + ' (локальная модель считает на процессоре)'], ['Диск', pc.diskFreeGB ? `свободно ${pc.diskFreeGB.toFixed(0)} ГБ` : '—']]
+          .map(([t, v]) => h('div', { class: 'pc-item' }, h('div', { class: 'd' }, t), h('div', { class: 't' }, v)))));
+    const only = h('input', { type: 'checkbox', checked: locUi.onlyOk, onchange: (e) => { locUi.onlyOk = e.target.checked; renderSettings(); } });
+    wrap.append(h('h3', { class: 'sh' }, 'Модели: что потянет ваш ПК'), h('label', { class: 'hint', style: 'display:flex;gap:8px;align-items:center' }, only, 'Показывать только подходящие'));
+    const BADGE = { good: ['✓ подходит', 'ok'], slow: ['⚠ потянет с оговорками', 'warn'], no: ['✕ не подходит', 'bad'] };
+    for (const c of st.catalog.filter((x) => !locUi.onlyOk || x.fit.level !== 'no')) {
+      const [bt, bk] = BADGE[c.fit.level];
+      wrap.append(h('div', { class: 'sec-row mrec' + (st.recommended === c.id ? ' rec' : '') }, h('div', {},
+        h('div', { class: 't' }, c.name, st.recommended === c.id ? h('span', { class: 'free', style: 'margin-left:8px' }, 'рекомендуем') : null, h('span', { class: 'badge-' + bk, style: 'margin-left:8px' }, bt)),
+        h('div', { class: 'd' }, `${fmtMB(c.size)} · нужно ≈${c.fit.needGB} ГБ памяти · скорость ≈${c.fit.tps} слов/с (${c.fit.speed}) · ${c.note}`), c.fit.reason ? h('div', { class: 'd' }, c.fit.reason) : null),
+        c.have ? h('span', { class: 'free' }, 'скачана') : h('button', { class: 'btn sm' + (c.fit.level === 'good' ? ' primary' : ''), disabled: locUi.busy || c.fit.level === 'no', onclick: () => run(async () => { if (!st.engine) { const e = await api.localInstallEngine(); if (!e.ok) return e; } return api.localDownload(c.id); }) }, 'Скачать')));
+    }
+    const url = h('input', { class: 'ctl', placeholder: 'Прямая ссылка на файл .gguf (например, со страницы модели на Hugging Face)', style: 'flex:1' });
+    wrap.append(h('div', { class: 'actions', style: 'margin:10px 0' }, url, h('button', { class: 'btn', disabled: locUi.busy, onclick: () => url.value.trim() && run(async () => { if (!st.engine) { const e = await api.localInstallEngine(); if (!e.ok) return e; } return api.localDownloadUrl(url.value.trim()); }) }, 'Скачать по ссылке')));
+    wrap.append(h('div', { class: 'hint' }, 'Движок: llama.cpp (github.com/ggml-org/llama.cpp), модели: Hugging Face. Свой файл .gguf можно взять откуда угодно: просто нажмите «Добавить файл модели».'));
+    updateLocalProg();
+  }
+
+  // ---------- Telegram ----------
+  const tgUi = { found: null, msg: '' };
+  function renderTelegram(body) {
+    const wrap = h('div', { class: 'secbody' }); body.append(wrap);
+    const t = S.settings.telegram || { chats: [] }, save = async (patch) => { S.settings = (await api.setSettings({ telegram: patch })).settings; renderSettings(); };
+    const tok = h('input', { class: 'ctl', type: 'password', placeholder: t.token ? '•••  (токен сохранён)' : '123456:ABC… — токен от @BotFather', autocomplete: 'off', spellcheck: 'false' });
+    const say = (kind, text) => { tgUi.msg = { kind, text }; renderSettings(); };
+    wrap.append(h('div', { class: 'hint' }, 'Агент сможет писать в Telegram от имени вашего бота и читать входящие сообщения, но только в чатах из списка ниже. Создайте бота у @BotFather, вставьте токен, напишите боту любое сообщение (или добавьте его в канал или группу администратором), затем нажмите «Найти чаты».'),
+      h('h3', { class: 'sh' }, 'Бот'),
+      h('div', { class: 'sec-row' }, h('div', {}, h('div', { class: 't' }, 'Токен бота'), h('div', { class: 'd' }, 'Хранится зашифрованным и не показывается агенту.')),
+        h('div', { class: 'actions' }, tok, h('button', { class: 'btn primary', onclick: async () => { if (!tok.value.trim()) return toast('Вставьте токен'); await save({ token: tok.value.trim() }); const r = await api.tgTest(); tgUi.msg = r.ok ? { kind: 'ok', text: `Бот найден: ${r.bot} (${r.name})` } : { kind: 'bad', text: r.error }; renderSettings(); } }, 'Сохранить и проверить'))),
+      h('div', { class: 'sec-row' }, h('div', {}, h('div', { class: 't' }, 'Включить бота'), h('div', { class: 'd' }, 'Jarvis раз в несколько секунд читает новые сообщения, чтобы агент мог их видеть и находить ваши чаты.')), sSwitch(!!t.enabled, (v) => save({ enabled: v }))),
+      h('div', { class: 'sec-row' }, h('div', {}, h('div', { class: 't' }, 'Выполнять задания из Telegram'), h('div', { class: 'd' }, 'Сообщение из разрешённого чата запускает агента, и результат он присылает обратно. Осторожно: так можно управлять этим ПК из Telegram. Опасные действия всё равно ждут вашего разрешения на ПК, если не включён режим «без вопросов».')), sSwitch(!!t.autoReply, (v) => save({ autoReply: v }))));
+    if (tgUi.msg) wrap.append(h('div', { class: 'hint ' + tgUi.msg.kind }, tgUi.msg.text));
+    wrap.append(h('h3', { class: 'sh' }, 'Разрешённые чаты'));
+    if (!(t.chats || []).length) wrap.append(h('div', { class: 'hint' }, 'Пока нет чатов. Нажмите «Найти чаты» или добавьте вручную по id или @имени канала.'));
+    for (const c of t.chats || []) wrap.append(h('div', { class: 'sec-row' }, h('div', {}, h('div', { class: 't' }, c.title), h('div', { class: 'd' }, `${c.type || 'чат'} · ${c.id}`)),
+      h('div', { class: 'actions' }, h('button', { class: 'btn sm', onclick: async () => { const r = await api.tgSendTest(c.id); tgUi.msg = r.ok ? { kind: 'ok', text: 'Тестовое сообщение отправлено в «' + c.title + '»' } : { kind: 'bad', text: r.error }; renderSettings(); } }, 'Тест'),
+        h('button', { class: 'btn sm danger', onclick: () => save({ chats: t.chats.filter((x) => x.id !== c.id) }) }, 'Убрать'))));
+    const manual = h('input', { class: 'ctl', placeholder: '@имя_канала или id чата', style: 'width:220px' });
+    wrap.append(h('div', { class: 'actions', style: 'margin:10px 0' }, h('button', { class: 'btn primary', onclick: async (e) => { e.target.disabled = true; const r = await api.tgDiscover(); e.target.disabled = false; if (!r.ok) { tgUi.msg = { kind: 'bad', text: r.error }; tgUi.found = null; } else { tgUi.found = r.chats; tgUi.msg = r.chats.length ? { kind: 'ok', text: `Найдено чатов: ${r.chats.length}. Нажмите «Разрешить» у нужных.` } : { kind: 'bad', text: 'Чатов пока нет: напишите боту сообщение (или добавьте в канал) и нажмите ещё раз.' }; } renderSettings(); } }, 'Найти чаты'),
+      manual, h('button', { class: 'btn', onclick: () => { const v = manual.value.trim(); if (v) save({ chats: [...(t.chats || []), { id: v, title: v, type: 'вручную', username: v.startsWith('@') ? v : undefined }] }); } }, 'Добавить вручную')));
+    for (const c of tgUi.found || []) if (!(t.chats || []).some((x) => String(x.id) === String(c.id))) wrap.append(h('div', { class: 'sec-row' }, h('div', {}, h('div', { class: 't' }, c.title), h('div', { class: 'd' }, `${c.type} · ${c.id}`)), h('button', { class: 'btn sm primary', onclick: () => save({ chats: [...(t.chats || []), { id: c.id, title: c.title, type: c.type }] }) }, 'Разрешить')));
   }
 
   async function renderDiag(body) {
@@ -983,7 +1131,7 @@
     (ov.querySelector('.qopts .btn') || input).focus();
   }
 
-  const TAB_TITLES = { providers: 'Провайдеры и модели', agent: 'Агент', voice: 'Голос и Live', interface: 'Интерфейс', skills: 'Навыки', mcp: 'Инструменты (MCP)', memory: 'Память', security: 'Безопасность', data: 'Данные и бэкап', cloud: 'Облако', monitor: 'Мониторинг', diag: 'Диагностика' };
+  const TAB_TITLES = { providers: 'Провайдеры и модели', agent: 'Агент', voice: 'Голос и Live', interface: 'Интерфейс', skills: 'Навыки', mcp: 'Инструменты (MCP)', memory: 'Память', security: 'Безопасность', data: 'Данные и бэкап', cloud: 'Облако', monitor: 'Мониторинг', telegram: 'Telegram', local: 'Локальная модель', diag: 'Диагностика' };
   const GEN_PARTS = { agent: ['Авто-режим', 'Генерация', 'Агент'], voice: ['Голосовой ввод и Live-режим'], interface: ['Интерфейс'], data: ['Данные'] };
   const EXT_PARTS = { skills: ['Навыки (Skills)'], mcp: ['Серверы MCP (внешние инструменты)', 'Проверенные примеры'] };
   function filterSections(wrap, titles) {                    // оставляем только нужные разделы по заголовкам
@@ -1010,7 +1158,7 @@
     const keep = prev && ui.lastTab === ui.tab ? prev.scrollTop : 0; ui.lastTab = ui.tab;   // перерисовка не должна подкидывать вверх
     body.innerHTML = '';
     const fn = GEN_PARTS[ui.tab] ? (b) => renderGeneral(b, GEN_PARTS[ui.tab]) : EXT_PARTS[ui.tab] ? (b) => renderExtensions(b, EXT_PARTS[ui.tab])
-      : ({ providers: renderProviders, memory: renderMemory, security: renderSecurity, cloud: renderCloud, monitor: renderMonitor, diag: renderDiag }[ui.tab] || renderSecurity);
+      : ({ providers: renderProviders, memory: renderMemory, telegram: renderTelegram, local: renderLocal, security: renderSecurity, cloud: renderCloud, monitor: renderMonitor, diag: renderDiag }[ui.tab] || renderSecurity);
     Promise.resolve(fn(body)).then(() => { applySearch(); const sb = body.querySelector('.secbody'); if (sb && keep) sb.scrollTop = keep; });
   }
   async function refreshSettings() { S.settings = (await api.getState()).settings; }
@@ -1291,11 +1439,21 @@
       h('h3', { class: 'sh' }, 'Авто-режим'),
       row('Сам выбирать модель под задачу', `Простой вопрос — быстрая модель, сложная задача — самая сильная. Выбирает из проверенных рабочих моделей с инструментами (сейчас: ${n}). Если модель отвечает ошибкой или лимит закончился, пробует следующую и продолжает задачу.`,
         sw(!!s.auto.enabled, async (v) => { await save({ auto: { enabled: v } }); renderSettings(); })),
+      row('Умный подбор', 'Авто-режим следит за остатками лимитов, ошибками и паузами: если у модели кончился лимит, она откладывается и задачи уходят другим провайдерам; нагрузка распределяется, лёгкие задачи идут туда, где больше свободного лимита, тяжёлые — к самым сильным моделям.', sSwitch(!(s.auto && s.auto.smart === false), (v) => save({ auto: { smart: v } }))),
       row('Приоритет', 'Что важнее при выборе модели', seg([['balanced', 'Баланс'], ['free', 'Бесплатные'], ['quality', 'Качество']], s.auto.prefer, (v) => save({ auto: { prefer: v } }))),
       row('Jarvis Free для самых простых вопросов', 'Экономит лимиты ваших ключей, но Jarvis медленнее и менее надёжен. Выключено — Jarvis включается только как запасной вариант.', sw(!!s.auto.orbitForSimple, (v) => save({ auto: { orbitForSimple: v } }))),
       row('Резервные аккаунты и Jarvis как последний шанс', 'Если у аккаунта закончился лимит или он вернул ошибку — переключиться на другой аккаунт того же провайдера, а в крайнем случае — на Jarvis Free.', sw(s.failover !== false, (v) => save({ failover: v }))),
       row('Одновременно работающих агентов', 'Сколько агентов (включая помощников главного) могут работать параллельно. На слабом ПК и с бесплатными моделями лучше 2–3.', seg([[1, '1'], [2, '2'], [3, '3'], [4, '4'], [6, '6']], s.maxAgents || 3, (v) => save({ maxAgents: v }))),
       row('Курсоры агентов на экране', 'У каждого агента свой цветной курсор с именем: видно, куда он двигает мышь и нажимает; при снимке экрана по краям мигает рамка «взгляда». Окна маленькие и не мешают работе мыши.', sSwitch(!(s.look && s.look.agentCursor === false), (v) => save({ look: { agentCursor: v } }))),
+      row('Имя ассистента', 'Характер задаётся в поле своих инструкций.', h('input', { class: 'ctl', value: (s.look && s.look.name) || '', placeholder: 'Jarvis', onchange: (e) => save({ look: { name: e.target.value } }) })),
+      row('Свой цвет', null, h('input', { type: 'color', value: s.look && s.look.color || '#8c6cf5', onchange: (e) => save({ look: { color: e.target.value } }) })),
+      row('Шрифт', null, seg([['', 'Обычный'], ['system', 'Системный'], ['serif', 'С засечками'], ['mono', 'Моно']], (s.look && s.look.font) || '', (v) => save({ look: { font: v } }))),
+      row('Боковая панель', null, seg([['left', 'Слева'], ['right', 'Справа']], (s.look && s.look.side) || 'left', (v) => save({ look: { side: v } }))),
+      row('Размер кружочка Live', null, seg([[96, 'S'], [124, 'M'], [170, 'L'], [220, 'XL']], s.live.orbSize || 124, (v) => save({ live: { orbSize: v } }))),
+      row('Цвет кружочка', null, h('input', { type: 'color', value: s.live.orbColor || '#8c6cf5', onchange: (e) => save({ live: { orbColor: e.target.value } }) })),
+      row('Скорость кружочка', null, seg([[0.5, 'Медленно'], [1, 'Обычно'], [2, 'Быстро']], s.live.orbSpeed || 1, (v) => save({ live: { orbSpeed: v } }))),
+      row('Эффект кружочка', null, seg([['particles', 'Частицы'], ['rings', 'Кольца'], ['none', 'Нет']], s.live.orbFx || 'particles', (v) => save({ live: { orbFx: v } }))),
+      row('Режим плана', 'Сначала план, действия только после вашего согласия.', sSwitch(!!s.planMode, (v) => save({ planMode: v }))),
       row('Повторы при перегрузке', 'Если все модели заняты или упёрлись в лимит — подождать и повторить (раз). 0 — не повторять.', num(s.retryRounds, 0, 5, 1, (v) => save({ retryRounds: v }))),
 
       h('h3', { class: 'sh' }, 'Генерация'),
@@ -1369,7 +1527,7 @@
           h('button', { class: 'btn', onclick: async () => { if (confirm('Файл будет открытым текстом, ключи видны. Продолжить?')) done(await api.exportBackup({}), (r) => 'Сохранено: ' + r.path); } }, 'Экспорт без пароля'),
           h('button', { class: 'btn primary', onclick: async () => { if (confirm('Импорт заменит текущие настройки и ключи. Продолжить?')) done(await api.importBackup({ passphrase: pw.value }), (r) => `Импортировано: провайдеров ${r.providers}, чатов ${r.chats}`); } }, 'Импорт'));
       })()),
-      row('История чатов', null, h('button', { class: 'btn danger', onclick: async () => { if (confirm('Удалить все чаты? Это нельзя отменить.')) { S.chats = await api.clearChats(); S.chat = null; S.chatId = null; await newChat(); renderChats(); toast('Все чаты удалены'); } } }, 'Удалить все чаты')));
+      row('История чатов', null, h('button', { class: 'btn danger', onclick: async () => { if (confirm('Удалить все чаты? Агенты останутся. Это нельзя отменить.')) { S.chats = await api.clearChats(); S.chat = null; S.chatId = null; await newChat(); renderChats(); toast('Все чаты удалены'); } } }, 'Удалить все чаты')));
   }
 
   function renderSecurity(body) {
@@ -1501,6 +1659,7 @@
       const typing = SW && document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && $('settingsBody').contains(document.activeElement);
       if (SW && !$('settings').hidden && !typing) renderSettings();
     });
+    if (api.onLocalProgress) api.onLocalProgress((p) => { locUi.prog = p; if (p.stage === 'done' || p.stage === 'error') { locUi.busy = false; if (ui.tab === 'local' && !$('settings').hidden) { renderSettings(); return; } } updateLocalProg(); });
     if (api.onSettingsGoto) api.onSettingsGoto(({ tab, sel }) => { if (SW) openSettingsHere(tab, sel); });
   if (api.onChatsUpdate) api.onChatsUpdate((list) => { S.chats = list; renderChats(); refreshAgents(); });
   $('tabChats').onclick = () => setView('chats'); $('tabAgents').onclick = () => setView('agents'); $('tabSched').onclick = () => setView('sched');

@@ -82,6 +82,7 @@ async function listModels(p, signal) {                // + модели, доб�
   return { models: [...r.models, ...manual.filter((m) => !have.has(m.id))], error: r.models.length ? r.error : '' };
 }
 async function listModelsRaw(p, signal) {
+  if (p.localManaged) return { models: p.models || [], error: '' };                // встроенная локальная модель: список известен, сервер не трогаем
   if (p.presetId === 'orbit') return { models: [{ id: 'orbit', name: 'orbit', free: true, toolsHint: true }], error: '' };
   const base = trimSlash(p.baseUrl);
   try {

@@ -23,9 +23,9 @@ function createOverlay({ BrowserWindow, screen, enabled = () => true, solid = fa
     const c = { win, color, name, x: -400, y: -400, hide: null, anim: null }; cur.set(chatId, c); return c;
   }
   function moveTo(c, X, Y) {
-    clearInterval(c.anim); const x0 = c.x, y0 = c.y, startIn = x0 < -300, steps = startIn ? 1 : 14; let k = 0;
+    clearInterval(c.anim); const x0 = c.x, y0 = c.y, startIn = x0 < -300, steps = startIn ? 1 : 7; let k = 0;
     const tick = () => { k++; const t = k / steps, e = t * (2 - t); c.x = Math.round(x0 + (X - x0) * e); c.y = Math.round(y0 + (Y - y0) * e); try { c.win.setPosition(c.x, c.y); } catch { /* окно закрыто */ } if (k >= steps) clearInterval(c.anim); };
-    c.anim = setInterval(tick, 18); tick();
+    c.anim = setInterval(tick, 12); tick();
   }
   const keep = (id, c) => { clearTimeout(c.hide); c.hide = setTimeout(() => { clearInterval(c.anim); try { c.win.destroy(); } catch { /* ок */ } cur.delete(id); }, 7000); };
   const js = (c, code) => { try { c.win.webContents.executeJavaScript(code).catch(() => {}); } catch { /* ок */ } };
@@ -33,7 +33,7 @@ function createOverlay({ BrowserWindow, screen, enabled = () => true, solid = fa
     let c = cur.get(id) || (cur.size < 6 ? make(id) : null); if (!c) return;
     const p = toDip(X, Y); try { if (!c.win.isVisible()) c.win.showInactive(); } catch { /* ок */ }
     moveTo(c, p.x - 2, p.y - 2); if (label) js(c, `label(${JSON.stringify(label.slice(0, 40))})`); else js(c, `label(${JSON.stringify(c.name)})`);
-    if (click) setTimeout(() => js(c, 'ripple()'), 300); keep(id, c);
+    if (click) setTimeout(() => js(c, 'ripple()'), 90); keep(id, c);
   }
   function lookFrame(color = '#22d3ee', ms = 1000) {                                // рамка «взгляда» по краям экрана
     for (const w of frame) { try { w.destroy(); } catch { /* ок */ } } frame = [];

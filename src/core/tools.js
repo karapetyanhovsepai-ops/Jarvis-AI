@@ -301,7 +301,7 @@ function createTools({ getSettings, openExternal, screenshot, trash, extra = [],
       const { x, y } = scalePt(a); act(ctx, { kind: 'click', x, y, double: !!a.double, right: a.button === 'right' });
       const down = a.button === 'right' ? '0x08' : '0x02', up = a.button === 'right' ? '0x10' : '0x04';
       const n = a.double ? 2 : 1;
-      const script = `Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint d,UIntPtr e);' -Name W -Namespace M; [M.W]::SetCursorPos(${x},${y}); Start-Sleep -Milliseconds 60; 1..${n} | % { [M.W]::mouse_event(${down},0,0,0,[UIntPtr]::Zero); [M.W]::mouse_event(${up},0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80 }`;
+      const script = `Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint d,UIntPtr e);' -Name W -Namespace M; [M.W]::SetCursorPos(${x},${y}); Start-Sleep -Milliseconds 20; 1..${n} | % { [M.W]::mouse_event(${down},0,0,0,[UIntPtr]::Zero); [M.W]::mouse_event(${up},0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80 }`;
       const r = await ps(script, { signal: ctx.signal, timeoutMs: 20000 });
       return r.code === 0 ? `Clicked (${x},${y})` : `ERROR: ${r.err || r.out}`;
     }

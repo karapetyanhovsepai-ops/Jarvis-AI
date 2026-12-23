@@ -435,3 +435,30 @@ html{color-scheme:dark}
 select,select.ctl,.field select,.dlg select{color-scheme:dark;color:var(--text);background-color:#161826}
 select option,select optgroup{background:#161826;color:#f2f4fb}
 #resumeBtn{background:var(--grad);border:0;color:#fff}#pauseBtn{color:var(--amber,#e0b341)}
+
+.locprog{margin:10px 0;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;gap:6px}.locprog.bad{border-color:#7a3347}
+.locprog[hidden]{display:none}.locprog .meter{height:8px}.hint.ok{color:#8ef0b8}.hint.bad{color:#ffb4b4}
+
+.pc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:8px 0}
+.pc-item{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.pc-item .t{font-size:13px;margin-top:2px}
+.mrec.rec{background:linear-gradient(90deg,rgba(139,92,246,.14),transparent);border-radius:12px;padding-left:10px}
+.badge-ok{color:#8ef0b8;font-size:12px}.badge-warn{color:#f6c453;font-size:12px}.badge-bad{color:#ffb4b4;font-size:12px}
+
+/* экран агентов */
+#agentsView{padding:0;gap:0;overflow:hidden}
+.ag-split{flex:1;min-height:0;display:grid;grid-template-columns:240px 1fr}
+.ag-side{border-right:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.ag-list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.ag-item{text-align:left;background:none;border:1px solid transparent;border-radius:12px;padding:8px 10px;color:inherit;cursor:pointer;display:flex;flex-direction:column;gap:2px;flex:none}
+.ag-item.on{background:#161824;border-color:var(--accent2)}
+.ag-group{font-size:11px;text-transform:uppercase;opacity:.6;margin:8px 4px 0}
+.ag-detail{display:flex;flex-direction:column;gap:10px;padding:14px 18px;min-height:0;overflow:auto}
+.ag-form{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.ag-form .field{margin:0 0 8px}
+.ag-run{display:flex;gap:8px;margin-left:auto}
+.ag-hist{flex:1;min-height:160px;overflow:auto;display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:12px;padding:12px}
+.ag-detail .ag-row textarea{flex:1;width:100%;max-width:none;resize:vertical}
+
+html.altron{--accent:#e5232f!important;--accent2:#ff4d4d!important;--line:#5a1a22!important}
+html.altron body,html.altron aside{background:#140406!important}
+html.altron button.primary,html.altron .btn.primary,html.altron .vtabs .on,html.altron #newChat{background:#c3121f!important}
+.side-right .app{direction:rtl}.side-right .app>*{direction:ltr}

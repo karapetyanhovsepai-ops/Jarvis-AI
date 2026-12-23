@@ -15,6 +15,8 @@ const DEFAULTS = () => ({
   maxAgents: 3,
   look: { icon: 0, glass: 0, bg: 'aurora', radius: 16, glow: true, agentCursor: true, v: 3 },
   schedules: [],
+  local: { enabled: false, model: '', port: 8099 },
+  telegram: { enabled: false, token: '', chats: [], autoReply: false, chatMap: {} },
   live: { voice: '', rate: 1, pauseMs: 1100, speak: true, hotkey: true, tts: 'edge', elevenKey: '', elevenVoice: '', subtitles: false, lang: 'auto', voiceGender: 'f', bargeIn: true, sounds: true, autoSpeak: false, pos: null },   // голосовой Live-режим
   smartTools: true, memoryEnabled: true, skillsEnabled: true, skillsDisabled: [], redactSecrets: true, fullAutonomy: false,
   allowAdmin: false, fsScope: 'workspace',          // права администратора и работа вне рабочей папки — только по явному разрешению
@@ -44,12 +46,13 @@ class Store {
     try {
       const raw = JSON.parse(fs.readFileSync(this.settingsFile, 'utf8'));
       const d = DEFAULTS();
-      const s = { ...d, ...raw, auto: { ...d.auto, ...(raw.auto || {}) }, voice: { ...d.voice, ...(raw.voice || {}) }, live: { ...d.live, ...(raw.live || {}) }, perf: { ...d.perf, ...(raw.perf || {}) }, look: (raw.look && raw.look.v === 3) ? { ...d.look, ...raw.look } : { ...d.look, icon: (raw.look || {}).icon || 0, glass: (raw.look || {}).glass || 0, glow: (raw.look || {}).glow !== false } };
+      const s = { ...d, ...raw, auto: { ...d.auto, ...(raw.auto || {}) }, voice: { ...d.voice, ...(raw.voice || {}) }, live: { ...d.live, ...(raw.live || {}) }, perf: { ...d.perf, ...(raw.perf || {}) }, telegram: { ...d.telegram, ...(raw.telegram || {}) }, local: { ...d.local, ...(raw.local || {}) }, look: (raw.look && raw.look.v === 3) ? { ...d.look, ...raw.look } : { ...d.look, icon: (raw.look || {}).icon || 0, glass: (raw.look || {}).glass || 0, glow: (raw.look || {}).glow !== false } };
       for (const p of s.providers) p.apiKey = this.crypto.decrypt(p.apiKey || '');
       s.mcp = { servers: [], ...(raw.mcp || {}) }; s.cloud = { ...d.cloud, ...(raw.cloud || {}) };
       for (const m of s.mcp.servers) for (const k of Object.keys(m.env || {})) m.env[k] = this.crypto.decrypt(m.env[k] || '');
       s.cloud.refreshToken = this.crypto.decrypt(s.cloud.refreshToken || '');
       s.live.elevenKey = this.crypto.decrypt(s.live.elevenKey || '');
+      s.telegram.token = this.crypto.decrypt(s.telegram.token || '');
       return s;
     } catch (e) {
       if (e.code !== 'ENOENT') { try { fs.copyFileSync(this.settingsFile, this.settingsFile + '.bad'); } catch { /* ignore */ } }
@@ -61,7 +64,8 @@ class Store {
     const copy = { ...s, providers: s.providers.map((p) => ({ ...p, apiKey: this.crypto.encrypt(p.apiKey || '') })),
       mcp: { servers: (s.mcp?.servers || []).map((m) => ({ ...m, env: Object.fromEntries(Object.entries(m.env || {}).map(([k, v]) => [k, this.crypto.encrypt(String(v))])) })) },
       cloud: { ...(s.cloud || {}), refreshToken: this.crypto.encrypt((s.cloud || {}).refreshToken || '') },
-      live: { ...(s.live || {}), elevenKey: this.crypto.encrypt((s.live || {}).elevenKey || '') } };
+      live: { ...(s.live || {}), elevenKey: this.crypto.encrypt((s.live || {}).elevenKey || '') },
+      telegram: { ...(s.telegram || {}), token: this.crypto.encrypt((s.telegram || {}).token || '') } };
     atomicWrite(this.settingsFile, JSON.stringify(copy, null, 2));
   }
 

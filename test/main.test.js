@@ -425,6 +425,8 @@ test('main: навыки (SKILL.md) — создание, подсказка, в
   const made = await B.call('skills:create', { name: 'pdf-helper', description: 'Работа с PDF-файлами', body: '# PDF\nШаги.' });
   assert.equal(made.items[0].id, 'pdf-helper'); assert.equal(made.items[0].enabled, true);
   mock.seen.length = 0; await runChat(B, 'привет');
+  assert.match(lastSystem(mock), /find_skills/); assert.ok(!/pdf-helper/.test(lastSystem(mock)));
+  await B.call('settings:set', { skillsAuto: false }); mock.seen.length = 0; await runChat(B, 'привет');
   assert.match(lastSystem(mock), /Skills \(reusable[\s\S]*pdf-helper: Работа с PDF-файлами/);
   await B.call('skills:toggle', { id: 'pdf-helper', enabled: false });
   mock.seen.length = 0; await runChat(B, 'привет');

@@ -126,7 +126,7 @@ class McpManager {
 
   async connect(cfg) {
     await this.disconnect(cfg.id);
-    const server = this.makeServer(cfg); const entry = { cfg, server, toolNames: [] };
+    const server = cfg.url ? new (require('./mcphttp').makeHttp(McpServer))(cfg) : this.makeServer(cfg); const entry = { cfg, server, toolNames: [] };
     this.servers.set(cfg.id, entry); this.onChange();
     try {
       await server.start();
@@ -159,7 +159,8 @@ function parseMcpConfig(text) {
   if (!map || typeof map !== 'object') throw new Error('не найден раздел mcpServers');
   const out = [];
   for (const [name, c] of Object.entries(map)) {
-    if (!c || typeof c.command !== 'string') { if (c && c.url) throw new Error(`«${name}»: серверы по URL (HTTP/SSE) пока не поддерживаются, нужен command`); continue; }
+    if (c && typeof c.url === 'string' && /^https?:\/\//i.test(c.url)) { out.push({ name, url: c.url, headers: c.headers && typeof c.headers === 'object' ? c.headers : {}, command: '', args: [], env: {} }); continue; }
+    if (!c || typeof c.command !== 'string') continue;
     out.push({ name, command: c.command, args: Array.isArray(c.args) ? c.args.map(String) : [], env: c.env && typeof c.env === 'object' ? Object.fromEntries(Object.entries(c.env).map(([k, v]) => [k, String(v)])) : {} });
   }
   if (!out.length) throw new Error('в конфиге нет серверов с command');

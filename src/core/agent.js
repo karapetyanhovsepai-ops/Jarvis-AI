@@ -62,7 +62,7 @@ function buildSystem(settings, tools, { vision, extra, compact, voice } = {}) {
 
 // Умный выбор: в запрос уходит только нужный набор инструментов — быстрее и дешевле.
 // Остальные по-прежнему можно вызвать (если модель знает их имя): это лишь «мягкое» скрытие.
-const CORE_TOOLS = new Set(['list_dir', 'read_file', 'write_file', 'edit_file', 'search_files', 'run_command', 'web_fetch', 'web_search', 'open_url', 'git_status', 'git_diff', 'open_app', 'close_app', 'wait', 'ask_user', 'use_skill', 'find_skills', 'read_skill_file', 'spawn_agents', 'schedule_task', 'list_schedules', 'cancel_schedule', 'get_settings', 'change_settings', 'change_security_settings', 'select_model', 'add_provider', 'open_settings', 'memory_save', 'memory_read', 'memory_list', 'memory_search', 'settings_change']);
+const CORE_TOOLS = new Set(['list_dir', 'read_file', 'write_file', 'edit_file', 'search_files', 'run_command', 'web_fetch', 'web_search', 'open_url', 'git_status', 'git_diff', 'open_app', 'close_app', 'wait', 'ask_user', 'use_skill', 'find_skills', 'read_skill_file', 'spawn_agents', 'schedule_task', 'list_schedules', 'cancel_schedule', 'telegram_send', 'telegram_read', 'get_settings', 'change_settings', 'change_security_settings', 'select_model', 'add_provider', 'open_settings', 'memory_save', 'memory_read', 'memory_list', 'memory_search', 'settings_change']);
 const GROUPS = [
   { rx: /мыш|курсор|клик|кликн|нажм|окн|экран|скриншот|клавиш|введи|напечат|громк|звук|музык|плеер|буфер|кнопк|вкладк|прокрут|перетащ|свернут|разверн|mouse|click|window|screen|key|type|volume|clipboard|scroll|drag|minimi|maxim|\bui\b|сделай скрин/i,
     names: ['mouse_position', 'mouse_move', 'mouse_click', 'mouse_drag', 'mouse_scroll', 'key_press', 'type_text', 'click_at', 'screenshot', 'media_control', 'clipboard_get', 'clipboard_set', 'window_control', 'focus_window', 'list_windows', 'ui_list', 'ui_click', 'ui_type'] },
@@ -123,7 +123,7 @@ function closeOrphans(history) {
  * candidates: [{provider, label, reason}] — первый основной, остальные запасные (другой аккаунт или модель).
  * ask({callId,name,category,preview}) -> 'once' | 'session' | 'deny'
  */
-async function runAgent({ provider, candidates, tools, settings, history, emit, ask, askUser, redact = (s) => s, signal, sessionAllowed = new Set(), extraSystem = '', maxSteps, fastFinish = false, voice = false, chatId = '' }) {
+async function runAgent({ provider, candidates, tools, settings, history, emit, ask, askUser, redact = (s) => s, signal, sessionAllowed = new Set(), extraSystem = '', maxSteps, fastFinish = false, voice = false, chatId = '', onResult = null, prepProvider = null }) {
   const cands = candidates && candidates.length ? candidates : [{ provider, label: provider.name || provider.model, reason: '' }];
   const limit = maxSteps || settings.maxSteps || 40;
   const idleMs = Math.max(20, settings.stepTimeoutSec || 90) * 1000;
@@ -150,10 +150,13 @@ async function runAgent({ provider, candidates, tools, settings, history, emit, 
       let started = false, r, rounds = 0;
       const limits = {}, shrinks = {};   // ci → максимум символов истории / сколько раз уже сжимали
       for (;;) {
+        let prepErr = '';
         const sent = selectTools(defs, history, settings);
         const sentDefs = sent.map((t) => ({ name: t.name, description: t.description, schema: t.schema }));
         const hist = fitHistory(compact(history), limits[ci] || Infinity);
-        r = await chat(cands[ci].provider, {
+        const callStart = Date.now();
+        if (prepProvider) { try { await prepProvider(cands[ci].provider, emit); } catch (e) { prepErr = 'HTTP 503: ' + e.message; } }
+        r = prepErr ? { error: prepErr } : await chat(cands[ci].provider, {
           system, history: hist, tools: cands[ci].provider.noTools ? [] : sentDefs, signal, idleMs, retries: (cands.length > 1 || (settings.retryRounds ?? 2) > 0) ? 0 : 2,
           temperature: typeof settings.temperature === 'number' ? settings.temperature : undefined,
           maxTokens: settings.maxTokens || undefined, stream: settings.stream === false ? false : undefined,
@@ -161,6 +164,7 @@ async function runAgent({ provider, candidates, tools, settings, history, emit, 
           onStatus: (t) => emit({ type: 'status', text: t }),
           onText: (d) => { if (!started) { started = true; emit({ type: 'assistant-start' }); } emit({ type: 'assistant-delta', text: d }); }
         });
+        if (onResult) { try { onResult({ providerId: cands[ci].provider.id, providerName: cands[ci].provider.name, model: cands[ci].provider.model, ok: !r.error, error: r.error, ms: Date.now() - callStart }); } catch { /* память авто-режима не критична */ } }
         if (!r.error) {                                   // оценка токенов по длине текста (у разных провайдеров точный счёт свой)
           const inChars = String(system).length + JSON.stringify(sentDefs).length + charSize(hist), outChars = String(r.text || '').length + JSON.stringify(r.toolCalls || []).length;
           emit({ type: 'usage', input: Math.ceil(inChars / 3.6), output: Math.ceil(outChars / 3.6), estimated: true, providerId: cands[ci].provider.id, providerName: cands[ci].provider.name, model: cands[ci].provider.model });

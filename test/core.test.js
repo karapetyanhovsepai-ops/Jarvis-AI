@@ -279,7 +279,8 @@ test('router: выбор модели под задачу, бесплатные 
   const best = (text) => R.rank(settings, R.classify(text))[0].model;
   assert.equal(best('привет'), 'meta/llama-3.1-8b-instruct:free');
   assert.equal(best('Сделай рефакторинг архитектуры и проанализируй баги'), 'anthropic/claude-sonnet-4.5');
-  const all = R.rank(settings, R.classify('привет')).map((c) => c.model);
+  const all = R.rank(settings, R.classify('Сделай рефакторинг архитектуры и проанализируй баги')).map((c) => c.model);   // модели без инструментов — только для простых вопросов
+  assert.ok(R.rank(settings, R.classify('привет')).some((c) => c.model === 'x/no-tools'), 'для простого вопроса без инструментов допустимо');
   assert.ok(!all.includes('x/no-tools') && !all.includes('y/unchecked') && !all.includes('z/dead') && !all.includes('gpt-4o') && !all.includes('llama-3.3-70b-versatile'));
   settings.auto.prefer = 'quality';
   assert.equal(best('привет'), 'anthropic/claude-sonnet-4.5');
@@ -574,5 +575,6 @@ test('навыки: подбор под задачу, лишние не попа
   assert.equal(sk.rankSkills(many, 'сделай презентацию к докладу')[0].skill.name, 'презентации');
   const p = sk.skillsPrompt(many, 'create excel chart from data');
   assert.match(p, /excel-report/); assert.doesNotMatch(p, /misc-3/); assert.match(p, /find_skills/);
-  assert.match(sk.skillsPrompt(many.slice(0, 3), ''), /git-flow/);            // мало навыков — показываем все
+  assert.match(sk.skillsPrompt(many.slice(0, 3), ''), /git-flow/);
+  const a = sk.skillsPrompt(many, 'git', true); assert.match(a, /find_skills/); assert.doesNotMatch(a, /git-flow/);            // мало навыков — показываем все
 });

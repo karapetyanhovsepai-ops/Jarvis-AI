@@ -70,8 +70,9 @@ function rankSkills(skills, query) {
 }
 
 // Навыков мало — показываем все; много — в запрос идут только самые подходящие, остальное ищется инструментом find_skills.
-function skillsPrompt(skills, query = '') {
+function skillsPrompt(skills, query = '', auto = false) {
   if (!skills.length) return '';
+  if (auto) return `${skills.length} skills (reusable instruction sets) are installed but not loaded, to save tokens. For any non-trivial task, call find_skills first with short keywords (in English and in the user's language), then call use_skill only for a skill that really fits. Skip this for small talk and simple questions.`;
   const SHOW_ALL = 12, TOP = 5;
   const shown = skills.length <= SHOW_ALL ? skills : rankSkills(skills, query).slice(0, TOP).map((r) => r.skill);
   const lines = shown.map((s) => `- ${s.name}: ${String(s.description).slice(0, 220)}`);

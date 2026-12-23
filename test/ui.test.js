@@ -389,7 +389,7 @@ test('интерфейс: память, навыки и MCP, облако, ди�
     await page.evaluate(() => document.getElementById('closeSettings').click());
     await page.evaluate(() => document.getElementById('tabAgents').click()); await page.waitForSelector('.ag-main');
     await page.type('.ag-main textarea', 'Подготовь отчёт и найди три источника'); await click('.ag-main .btn.primary', 'Запустить главного агента');
-    await page.waitForSelector('.ag-card'); assert.match(await page.$eval('.ag-grid', (e) => e.textContent), /Главный агент[\s\S]*главный/);
+    await page.waitForSelector('.ag-hist'); assert.match(await page.$eval('.ag-list', (e) => e.textContent), /Главный агент[\s\S]*главный/);
     await page.screenshot({ path: 'test/shots/20-agents.png' });
     await page.evaluate(() => document.getElementById('tabSched').click()); await page.waitForSelector('#schedView .btn.primary');
     await page.evaluate(() => [...document.querySelectorAll('#schedView .btn')].find((b) => /Новый таймер/.test(b.textContent)).click()); await page.waitForSelector('.dlg textarea');
@@ -399,6 +399,12 @@ test('интерфейс: память, навыки и MCP, облако, ди�
     await page.screenshot({ path: 'test/shots/22-schedule.png' });
     await page.evaluate(() => document.getElementById('tabChats').click()); await page.waitForFunction(() => document.getElementById('agentsView').hidden && !document.getElementById('conv').hidden);
     await page.evaluate(() => document.getElementById('openSettings').click());
+    await click('.tab', 'Telegram'); await page.waitForSelector('.secbody .sec-row');
+    await page.evaluate(() => [...document.querySelectorAll('.secbody .btn')].find((b) => /Найти чаты/.test(b.textContent)).click()); await page.waitForFunction(() => /Мой канал/.test(document.querySelector('.secbody').textContent));
+    await page.screenshot({ path: 'test/shots/24-telegram.png' });
+    await click('.tab', 'Локальная модель'); await page.waitForSelector('#locProg');
+    assert.match(await page.$eval('.secbody', (e) => e.textContent), /без AVX[\s\S]*Включить маленькую модель[\s\S]*Проверка вашего ПК[\s\S]*Q9400[\s\S]*Qwen2\.5 0\.5B[\s\S]*рекомендуем[\s\S]*Qwen2\.5 7B[\s\S]*не подходит/);
+    await page.screenshot({ path: 'test/shots/25-local-model.png' });
     await click('.tab', 'Мониторинг'); await page.waitForSelector('.mon-card');
     assert.match(await page.$eval('.secbody', (e) => e.textContent), /Groq[\s\S]*осталось \$8\.50[\s\S]*Подключить код райдер[\s\S]*Работает моделей: 7 из 18, с инструментами ПК: 5/);
     await page.screenshot({ path: 'test/shots/18-monitor.png' });

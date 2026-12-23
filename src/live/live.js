@@ -307,6 +307,18 @@
   const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
   const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 
+  function orbExtras(now) {                             // размер, эффекты вокруг шара
+    const c = S.settings.live || {}, px = (c.orbSize || 124) + 'px'; if (canvas.style.width !== px) canvas.style.width = canvas.style.height = px;
+    const fx = c.orbFx || 'particles', col = c.orbColor || PALETTE.listening[0], t = (now / 1000) * (c.orbSpeed || 1);
+    const flt = c.orbColor ? `drop-shadow(0 0 8px ${col})` : ''; if (canvas.style.filter !== flt) canvas.style.filter = flt;
+    if (fx === 'none') return;
+    g.save(); g.fillStyle = g.strokeStyle = col;
+    for (let i = 0; i < (fx === 'rings' ? 3 : 18); i++) {
+      if (fx === 'rings') { g.globalAlpha = 0.5 - i * 0.12; g.lineWidth = 3; g.beginPath(); g.ellipse(280, 280, 262, 90 + i * 45, t * (0.6 + i * 0.3), 0, 5); g.stroke(); }
+      else { const an = t * (0.4 + (i % 3) * 0.25) + i * 0.35 * Math.PI, rr = 235 + 25 * Math.sin(t * 2 + i); g.globalAlpha = 0.35 + 0.5 * Math.abs(Math.sin(t + i)); g.beginPath(); g.arc(280 + rr * Math.cos(an), 280 + rr * Math.sin(an), 4 + (i % 3) * 2, 0, 7); g.fill(); }
+    }
+    g.restore();
+  }
   function frame(now) {
     const t = (now - t0) / 1000;
     const st = S.state;
@@ -357,6 +369,7 @@
         g.beginPath(); g.arc(C, C, R * 1.32, a0, a0 + 0.9); g.stroke();
       }
     }
+    orbExtras(now);
     requestAnimationFrame(frame);
   }
 

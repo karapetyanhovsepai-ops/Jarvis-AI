@@ -57,11 +57,11 @@ test('MCP: агент вызывает инструмент внешнего с�
   mgr.stopAll();
 });
 
-test('parseMcpConfig: формат Claude Desktop, один сервер, HTTP-серверы отклоняются понятно', () => {
+test('parseMcpConfig: формат Claude Desktop, один сервер, HTTP-серверы принимаются', () => {
   const r = parseMcpConfig('{"mcpServers":{"playwright":{"command":"npx","args":["@playwright/mcp@latest"],"env":{"A":1}},"x":{"command":"node","args":["s.js"]}}}');
   assert.deepEqual(r.map((s) => s.name), ['playwright', 'x']); assert.deepEqual(r[0].env, { A: '1' });
   assert.equal(parseMcpConfig('{"command":"node","args":["a"],"name":"solo"}')[0].name, 'solo');
-  assert.throws(() => parseMcpConfig('{"mcpServers":{"h":{"url":"https://x"}}}'), /HTTP/);
+  assert.equal(parseMcpConfig('{"mcpServers":{"h":{"url":"https://x"}}}')[0].url, 'https://x');
   assert.throws(() => parseMcpConfig('не json'), /JSON/);
   assert.throws(() => parseMcpConfig('{"a":1}'), /mcpServers/);
 });
