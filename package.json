@@ -1,12 +1,12 @@
 {
   "name": "orbit",
   "productName": "Jarvis",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "description": "Jarvis — AI-агент для управления ПК: чат, инструменты, подтверждение действий",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/core.test.js test/extras.test.js test/system.test.js test/main.test.js test/contract.test.js test/ui.test.js test/live.test.js test/backup.test.js test/ghskills.test.js test/zipskills.test.js test/tts.test.js test/quota.test.js test/voice_clean.test.js test/detect.test.js test/scheduler.test.js test/telegram.test.js test/router.test.js test/health.test.js test/localmodel.test.js test/pcinfo.test.js test/mcphttp.test.js",
+    "test": "node --test test/core.test.js test/extras.test.js test/system.test.js test/main.test.js test/contract.test.js test/ui.test.js test/live.test.js test/backup.test.js test/ghskills.test.js test/zipskills.test.js test/tts.test.js test/quota.test.js test/voice_clean.test.js test/detect.test.js test/scheduler.test.js test/telegram.test.js test/router.test.js test/health.test.js test/localmodel.test.js test/pcinfo.test.js test/mcphttp.test.js test/repokit.test.js test/visi.test.js",
     "dist": "electron-builder --win nsis --x64",
     "pack": "electron-builder --win --dir --x64"
   },

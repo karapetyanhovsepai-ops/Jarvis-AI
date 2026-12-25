@@ -18,6 +18,8 @@ const DEFAULTS = () => ({
   local: { enabled: false, model: '', port: 8099 },
   telegram: { enabled: false, token: '', chats: [], autoReply: false, chatMap: {} },
   live: { voice: '', rate: 1, pauseMs: 1100, speak: true, hotkey: true, tts: 'edge', elevenKey: '', elevenVoice: '', subtitles: false, lang: 'auto', voiceGender: 'f', bargeIn: true, sounds: true, autoSpeak: false, pos: null },   // голосовой Live-режим
+  avatar: { enabled: true, figure: 'visitor', head: '', body: '', restingMood: 'calm', expressiveness: 0.9, spikiness: 0.3, followPointer: true, ballWhileWorking: true, showInWelcome: true, showInHeader: true, showInMessages: true, liveMode: 'visi', liveFraming: 'face', liveCircleStyle: 'glow' },
+  extensions: [],                                      // установленные/сохранённые расширения из GitHub
   smartTools: true, memoryEnabled: true, skillsEnabled: true, skillsDisabled: [], redactSecrets: true, fullAutonomy: false,
   allowAdmin: false, fsScope: 'workspace',          // права администратора и работа вне рабочей папки — только по явному разрешению
   mcp: { servers: [] }, cloud: { url: '', anonKey: '', email: '', refreshToken: '', userId: '' },
@@ -46,7 +48,7 @@ class Store {
     try {
       const raw = JSON.parse(fs.readFileSync(this.settingsFile, 'utf8'));
       const d = DEFAULTS();
-      const s = { ...d, ...raw, auto: { ...d.auto, ...(raw.auto || {}) }, voice: { ...d.voice, ...(raw.voice || {}) }, live: { ...d.live, ...(raw.live || {}) }, perf: { ...d.perf, ...(raw.perf || {}) }, telegram: { ...d.telegram, ...(raw.telegram || {}) }, local: { ...d.local, ...(raw.local || {}) }, look: (raw.look && raw.look.v === 3) ? { ...d.look, ...raw.look } : { ...d.look, icon: (raw.look || {}).icon || 0, glass: (raw.look || {}).glass || 0, glow: (raw.look || {}).glow !== false } };
+      const s = { ...d, ...raw, auto: { ...d.auto, ...(raw.auto || {}) }, voice: { ...d.voice, ...(raw.voice || {}) }, live: { ...d.live, ...(raw.live || {}) }, avatar: { ...d.avatar, ...(raw.avatar || {}) }, extensions: Array.isArray(raw.extensions) ? raw.extensions : [], perf: { ...d.perf, ...(raw.perf || {}) }, telegram: { ...d.telegram, ...(raw.telegram || {}) }, local: { ...d.local, ...(raw.local || {}) }, look: (raw.look && raw.look.v === 3) ? { ...d.look, ...raw.look } : { ...d.look, icon: (raw.look || {}).icon || 0, glass: (raw.look || {}).glass || 0, glow: (raw.look || {}).glow !== false } };
       for (const p of s.providers) p.apiKey = this.crypto.decrypt(p.apiKey || '');
       s.mcp = { servers: [], ...(raw.mcp || {}) }; s.cloud = { ...d.cloud, ...(raw.cloud || {}) };
       for (const m of s.mcp.servers) for (const k of Object.keys(m.env || {})) m.env[k] = this.crypto.decrypt(m.env[k] || '');

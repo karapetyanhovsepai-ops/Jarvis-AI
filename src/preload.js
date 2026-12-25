@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('api', {
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   answer: (callId, answer) => ipcRenderer.invoke('agent:answer', { callId, answer }),
   skillsList: invoke('skills:list'), skillsToggle: invoke('skills:toggle'), skillsImport: invoke('skills:import'), skillsCreate: invoke('skills:create'), skillsRemove: invoke('skills:remove'), skillsOpen: invoke('skills:open'), skillsGhFind: invoke('skills:ghFind'), skillsImportZip: invoke('skills:importZip'), skillsGhInstall: invoke('skills:ghInstall'),
+  repoInspect: invoke('repo:inspect'), repoSaveExt: invoke('repo:saveExt'), repoRemoveExt: invoke('repo:removeExt'),
   memoryList: invoke('memory:list'), memorySave: invoke('memory:save'), memoryDelete: invoke('memory:delete'), memoryClear: invoke('memory:clear'), memoryOpen: invoke('memory:open'),
   mcpState: invoke('mcp:state'), mcpSave: invoke('mcp:save'), mcpRemove: invoke('mcp:remove'), mcpToggle: invoke('mcp:toggle'), mcpRestart: invoke('mcp:restart'), mcpImport: invoke('mcp:import'),
   diagRun: invoke('diag:run'), diagOpenLogs: invoke('diag:openLogs'), diagErrors: invoke('diag:errors'),

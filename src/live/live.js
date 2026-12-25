@@ -39,13 +39,73 @@
       if (typeof api.liveSize === 'function') api.liveSize({ w: wide ? 300 : 144, h: Math.ceil($('shell').getBoundingClientRect().height) });
     }, 60);
   }
+  let visiCtrl = null;
+  let visiToolBusy = false;
+  function getAvatarCfg() {
+    return (window.VisiUI && window.VisiUI.normalizeAvatar(S.settings && S.settings.avatar)) || { enabled: true, liveMode: 'visi', liveFraming: 'face', liveCircleStyle: 'glow', figure: 'visitor', restingMood: 'calm' };
+  }
+  function useVisiLive() {
+    const a = getAvatarCfg();
+    return !TEST && !!window.VisiUI && !!window.VisiCore && a.enabled && a.liveMode !== 'orb';
+  }
+  function syncVisiMode() {
+    const ring = $('visiRing'), orb = $('orb');
+    if (!ring || !orb) return;
+    const cfg = getAvatarCfg();
+    const want = useVisiLive();
+    if (want) {
+      if (!visiCtrl) {
+        visiCtrl = window.VisiUI.createAvatarController($('visiCanvas'), cfg, { framing: cfg.liveFraming || 'face' });
+      } else {
+        visiCtrl.updateConfig(cfg, { framing: cfg.liveFraming || 'face' });
+      }
+      if (visiCtrl) {
+        orb.hidden = true;
+        ring.hidden = false;
+        const sz = ((S.settings && S.settings.live && S.settings.live.orbSize) || 124) + 'px';
+        ring.style.width = ring.style.height = sz;
+        ring.classList.remove('style-glow', 'style-clean', 'style-minimal');
+        ring.classList.add('style-' + (cfg.liveCircleStyle || 'glow'));
+        syncVisiState(S.state);
+        return;
+      }
+    }
+    if (visiCtrl) { visiCtrl.destroy(); visiCtrl = null; }
+    ring.hidden = true;
+    orb.hidden = false;
+  }
+  function syncVisiState(st) {
+    const ring = $('visiRing');
+    if (!ring) return;
+    const pal = PALETTE[st] || PALETTE.idle;
+    ring.style.setProperty('--ring', pal[0]);
+    ring.style.setProperty('--ring2', pal[1]);
+    ring.classList.toggle('st-thinking', st === 'thinking' || st === 'transcribing');
+    ring.classList.toggle('st-hearing', st === 'hearing');
+    ring.classList.toggle('st-speaking', st === 'speaking');
+    ring.classList.toggle('st-muted', !!S.muted);
+    ring.title = $('stateText').textContent || 'Голосовой аватар Visi';
+    if (!visiCtrl) return;
+    const mood = getAvatarCfg().restingMood || 'calm';
+    if (S.pending) { visiCtrl.setActivity('listening'); visiCtrl.feel('unsure', { over: 0.35 }); return; }
+    if (S.muted) { visiCtrl.setActivity('idle'); visiCtrl.feel('deflated', { over: 0.5 }); return; }
+    if (st === 'hearing') { visiCtrl.setActivity('listening'); visiCtrl.feel('curious', { over: 0.25 }); }
+    else if (st === 'listening') { visiCtrl.setActivity('listening'); visiCtrl.feel(mood, { over: 0.45 }); }
+    else if (st === 'transcribing') { visiCtrl.setActivity('thinking'); visiCtrl.feel('curious', { over: 0.3 }); }
+    else if (st === 'thinking') { visiCtrl.setActivity(visiToolBusy ? 'working' : 'thinking'); visiCtrl.feel('curious', { over: 0.4 }); }
+    else if (st === 'speaking') { visiCtrl.setActivity('speaking'); visiCtrl.feel('warm', { over: 0.35 }); }
+    else if (st === 'error') { visiCtrl.setActivity('idle'); visiCtrl.feel('startled', { over: 0.25, hold: 2.2 }); }
+    else { visiCtrl.setActivity('idle'); visiCtrl.feel(mood, { over: 0.5 }); }
+  }
   function setState(st, text) {
     S.state = st;
     const el = $('stateText');
     el.dataset.state = st; el.className = 'state ' + st;
-    const labels = { idle: 'Нажмите на шар, чтобы начать', listening: 'Слушаю…', hearing: 'Слышу вас…', transcribing: 'Распознаю…', thinking: 'Думаю…', speaking: 'Говорю…', error: 'Ошибка' };
+    const labels = { idle: 'Нажмите на аватар, чтобы начать', listening: 'Слушаю…', hearing: 'Слышу вас…', transcribing: 'Распознаю…', thinking: 'Думаю…', speaking: 'Говорю…', error: 'Ошибка' };
     el.textContent = text || labels[st] || '';
-    $('orb').title = el.textContent; fit();
+    $('orb').title = el.textContent;
+    syncVisiState(st);
+    fit();
   }
   const hint = (t) => { $('hint').textContent = t || 'Говорите — пауза завершает фразу · Esc — закрыть'; };
 
@@ -165,10 +225,14 @@
       case 'assistant-delta': S.replyText += ev.text; $('botLine').textContent = S.replyText; $('botLine').scrollIntoView({ block: 'end' }); fit(); break;
       case 'assistant-end': $('botLine').textContent = ev.text || S.replyText; speak(ev.text || S.replyText); break;
       case 'approval': showApproval(ev); break;
-      case 'tool': if (ev.state === 'running' || ev.state === 'ok' || ev.state === 'denied' || ev.state === 'error') hideApproval(); break;
-      case 'error': setState('error', 'Ошибка'); $('botLine').textContent = ev.text; speak('Произошла ошибка. ' + String(ev.text).slice(0, 120)); break;
+      case 'tool':
+        visiToolBusy = ev.state === 'running' || ev.state === 'pending';
+        if (ev.state === 'running' || ev.state === 'ok' || ev.state === 'denied' || ev.state === 'error') hideApproval();
+        syncVisiState(S.state);
+        break;
+      case 'error': visiToolBusy = false; setState('error', 'Ошибка'); $('botLine').textContent = ev.text; speak('Произошла ошибка. ' + String(ev.text).slice(0, 120)); break;
       case 'limit': $('botLine').textContent += '\nДостигнут лимит шагов. Скажите «продолжай».'; break;
-      case 'done': S.running = false; S.doneWaiters.splice(0).forEach((f) => f()); afterRun(); break;
+      case 'done': visiToolBusy = false; S.running = false; S.doneWaiters.splice(0).forEach((f) => f()); afterRun(); break;
     }
   }
 
@@ -332,6 +396,17 @@
     const pal = PALETTE[st] || PALETTE.idle;
     colorA = mix(colorA, hex(pal[0]), 0.06); colorB = mix(colorB, hex(pal[1]), 0.06);
     const e = Math.max(0, S.energy);
+    if (visiCtrl && !$('visiRing').hidden) {
+      const ring = $('visiRing');
+      ring.style.setProperty('--lvl', Math.min(1, e * 1.8).toFixed(3));
+      const sz = ((S.settings && S.settings.live && S.settings.live.orbSize) || 124) + 'px';
+      if (ring.style.width !== sz) ring.style.width = ring.style.height = sz;
+      if (st === 'speaking') visiCtrl.voice(Math.min(1, Math.max(0.15, e * 2.1)));
+      else if (st === 'hearing') visiCtrl.voice(Math.min(1, S.level));
+      else visiCtrl.voice(null);
+      requestAnimationFrame(frame);
+      return;
+    }
     const R = 112 * (1 + e * 0.55);
 
     g.clearRect(0, 0, W, W);
@@ -398,7 +473,7 @@
   async function init() {
     $('brandIcon').innerHTML = svg(ICON.star, 14); $('pinBtn').innerHTML = svg(ICON.pin, 15); $('expandBtn').innerHTML = svg(ICON.expand, 15);
     $('closeBtn').innerHTML = svg(ICON.x, 18); $('muteBtn').innerHTML = svg(ICON.mic, 20); $('subsBtn').innerHTML = svg(ICON.cc, 20); $('stopBtn').innerHTML = svg(ICON.stop, 18);
-    const st = await api.getState(); S.settings = st.settings; applyAccent();
+    const st = await api.getState(); S.settings = st.settings; applyAccent(); syncVisiMode();
     await ensureChat();
     api.onAgentEvent(onAgent);
     setInterval(vadTick, 40);
@@ -408,34 +483,43 @@
     const applySubs = (on) => { $('shell').classList.toggle('subs', !!on); fit(); };
     applySubs(S.settings.live && S.settings.live.subtitles);
     if (api.onLiveSubtitles) api.onLiveSubtitles(applySubs);
-    if (api.onLiveSettings) api.onLiveSettings((l) => { S.settings.live = { ...(S.settings.live || {}), ...l }; });
+    if (api.onLiveSettings) api.onLiveSettings((l) => {
+      if (l && l.avatar) { S.settings.avatar = { ...(S.settings.avatar || {}), ...l.avatar }; }
+      const rest = { ...(l || {}) }; delete rest.avatar;
+      S.settings.live = { ...(S.settings.live || {}), ...rest };
+      syncVisiMode();
+    });
     // «Удерживай и говори»: пока окно в фокусе, пробел включает микрофон, отпускание сразу отправляет фразу
     document.addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.repeat && S.started) { e.preventDefault(); if (S.muted) { S.ptt = true; toggleMute(); } } });
     document.addEventListener('keyup', (e) => { if (e.code === 'Space' && S.ptt) { S.ptt = false; if (S.state === 'hearing') endUtterance(); } });
     if (api.onLiveCmd) api.onLiveCmd((c) => { if (c === 'mute') toggleMute(); else if (c === 'stop') haltAll(); });
     $('subsBtn').onclick = () => { const on = !$('shell').classList.contains('subs'); applySubs(on); if (api.liveSubs) api.liveSubs(on); };
     // удержание без движения = остановить всё; перетаскивание = двигать шарик; правая кнопка = меню
-    let press = null;
-    $('orb').addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      press = { x: e.screenX, y: e.screenY, drag: false, timer: setTimeout(() => { if (press && !press.drag) { press.held = true; S.suppressClick = true; haltAll(); } }, 1200) };
-      try { $('orb').setPointerCapture(e.pointerId); } catch { /* ок */ }
-    });
-    $('orb').addEventListener('pointermove', (e) => {
-      if (!press) return;
-      const dx = e.screenX - press.x, dy = e.screenY - press.y;
-      if (!press.drag && Math.hypot(dx, dy) > 6) { press.drag = true; S.suppressClick = true; clearTimeout(press.timer); }
-      if (press.drag && api.liveDrag) { api.liveDrag({ dx, dy }); press.x = e.screenX; press.y = e.screenY; }
-    });
-    const endPress = () => { if (press) { clearTimeout(press.timer); press = null; setTimeout(() => { S.suppressClick = false; }, 0); } };
-    $('orb').addEventListener('pointerup', endPress); $('orb').addEventListener('pointercancel', endPress);
+    const bindTarget = (el) => {
+      let press = null;
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        press = { x: e.screenX, y: e.screenY, drag: false, timer: setTimeout(() => { if (press && !press.drag) { press.held = true; S.suppressClick = true; haltAll(); } }, 1200) };
+        try { el.setPointerCapture(e.pointerId); } catch { /* ок */ }
+      });
+      el.addEventListener('pointermove', (e) => {
+        if (!press) return;
+        const dx = e.screenX - press.x, dy = e.screenY - press.y;
+        if (!press.drag && Math.hypot(dx, dy) > 6) { press.drag = true; S.suppressClick = true; clearTimeout(press.timer); }
+        if (press.drag && api.liveDrag) { api.liveDrag({ dx, dy }); press.x = e.screenX; press.y = e.screenY; }
+      });
+      const endPress = () => { if (press) { clearTimeout(press.timer); press = null; setTimeout(() => { S.suppressClick = false; }, 0); } };
+      el.addEventListener('pointerup', endPress); el.addEventListener('pointercancel', endPress);
+      el.addEventListener('click', () => {
+        if (S.suppressClick) { S.suppressClick = false; return; }
+        if (!S.started || S.state === 'error') { S.started = false; flashBadge(); return start(); }
+        toggleMute();
+      });
+      el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.click(); } });
+    };
+    bindTarget($('orb'));
+    if ($('visiRing')) bindTarget($('visiRing'));
     $('shell').addEventListener('contextmenu', (e) => { e.preventDefault(); if (api.liveMenu) api.liveMenu(); });
-    $('orb').addEventListener('click', () => {
-      if (S.suppressClick) { S.suppressClick = false; return; }
-      if (!S.started || S.state === 'error') { S.started = false; flashBadge(); return start(); }
-      toggleMute();
-    });
-    $('orb').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('orb').click(); } });
     function toggleMute() {
       S.muted = !S.muted; $('muteBtn').classList.toggle('off', S.muted); $('muteBtn').innerHTML = svg(S.muted ? ICON.micOff : ICON.mic, 20);
       beep(!S.muted);
@@ -449,7 +533,7 @@
     let pinned = true; $('pinBtn').onclick = () => { pinned = !pinned; $('pinBtn').classList.toggle('on', pinned); api.livePin(pinned); };
     $('okOnce').onclick = () => decide('once'); $('okSession').onclick = () => decide('session'); $('deny').onclick = () => decide('deny');
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { cancelSpeech(); closeMic(); api.closeLive(); } });
-    window.addEventListener('beforeunload', () => { cancelSpeech(); closeMic(); });
+    window.addEventListener('beforeunload', () => { cancelSpeech(); closeMic(); if (visiCtrl) { visiCtrl.destroy(); visiCtrl = null; } });
     if (TEST) window.__live = { S, start, haltAll };
     setState('idle');
     if (!TEST) start();   // сразу слушаем: окно открывают, чтобы говорить
