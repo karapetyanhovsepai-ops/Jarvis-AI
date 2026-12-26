@@ -81,7 +81,8 @@
       showInMessages: src.showInMessages !== false,
       liveMode: src.liveMode === 'orb' ? 'orb' : 'visi',
       liveFraming: src.liveFraming === 'bust' ? 'bust' : 'face',
-      liveCircleStyle: ['glow', 'clean', 'minimal'].includes(src.liveCircleStyle) ? src.liveCircleStyle : 'glow'
+      liveCircleStyle: ['glow', 'clean', 'minimal'].includes(src.liveCircleStyle) ? src.liveCircleStyle : 'glow',
+      tint: /^#[0-9a-f]{6}$/i.test(src.tint || '') ? src.tint : ''
     };
   }
 
@@ -89,6 +90,7 @@
     const out = { figure: cfg.figure };
     if (cfg.head) out.head = cfg.head;
     if (cfg.body) out.body = cfg.body;
+    if (cfg.tint) out.colours = { tint: cfg.tint };   // свой цвет (35% оттенка у каждого настроения)
     return out;
   }
 
@@ -183,6 +185,7 @@
   const snapCache = new Map();
   let snapCanvas = null;
   let snapQueue = Promise.resolve();
+  const snapInflight = new Map();
 
   function getSnapCanvas(size) {
     if (!snapCanvas) {
@@ -204,11 +207,13 @@
     const size = opts.size || 128;
     const framing = opts.framing === 'face' ? 'face' : 'bust';
     const mood = opts.mood || cfg.restingMood || 'calm';
-    const key = [cfg.figure, cfg.head, cfg.body, mood, framing, cfg.spikiness.toFixed(2), cfg.expressiveness.toFixed(2), size].join('|');
+    const key = [cfg.figure, cfg.head, cfg.body, mood, framing, cfg.spikiness.toFixed(2), cfg.expressiveness.toFixed(2), cfg.tint, size].join('|');
     if (snapCache.has(key)) return Promise.resolve(snapCache.get(key));
+    if (snapInflight.has(key)) return snapInflight.get(key);   // тот же снимок уже в очереди
 
     const job = () => new Promise((resolve) => {
       if (snapCache.has(key)) return resolve(snapCache.get(key));
+      if (opts.alive && !opts.alive()) return resolve('');   // экран уже закрыт или перерисован
       let m = null;
       try {
         const c = getSnapCanvas(size);
@@ -239,7 +244,8 @@
       }
     });
     snapQueue = snapQueue.then(job, job);
-    return snapQueue;
+    const pr = snapQueue; snapInflight.set(key, pr); pr.then(() => snapInflight.delete(key), () => snapInflight.delete(key));
+    return pr;
   }
 
   // Экспортируем и в window (браузер), и в module.exports (тесты Node).

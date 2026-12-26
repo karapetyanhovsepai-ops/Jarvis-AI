@@ -387,9 +387,11 @@ test('интерфейс: память, навыки и MCP, облако, ди�
 
     // диагностика
     await page.evaluate(() => document.getElementById('closeSettings').click());
-    await page.evaluate(() => document.getElementById('tabAgents').click()); await page.waitForSelector('.ag-main');
+    await page.evaluate(() => document.getElementById('tabAgents').click()); await page.waitForSelector('.rm-empty .btn.primary');
+    await page.evaluate(() => document.querySelector('.rm-empty .btn.primary').click()); await page.waitForSelector('.dlg input'); await page.type('.dlg input', 'Тестовая комната');
+    await page.evaluate(() => [...document.querySelectorAll('.dlg .btn')].find((b) => /Готово/.test(b.textContent)).click()); await page.waitForSelector('.ag-main');
     await page.type('.ag-main textarea', 'Подготовь отчёт и найди три источника'); await click('.ag-main .btn.primary', 'Запустить главного агента');
-    await page.waitForSelector('.ag-hist'); assert.match(await page.$eval('.ag-list', (e) => e.textContent), /Главный агент[\s\S]*главный/);
+    await page.waitForSelector('.ag-hist'); assert.match(await page.$eval('.rm-scene', (e) => e.textContent), /Главный агент/);
     await page.screenshot({ path: 'test/shots/20-agents.png' });
     await page.evaluate(() => document.getElementById('tabSched').click()); await page.waitForSelector('#schedView .btn.primary');
     await page.evaluate(() => [...document.querySelectorAll('#schedView .btn')].find((b) => /Новый таймер/.test(b.textContent)).click()); await page.waitForSelector('.dlg textarea');

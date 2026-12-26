@@ -103,112 +103,12 @@
     document.documentElement.classList.toggle('altron', red); document.title = name;
     const bt = $('brandText'); if (bt) { const i = document.createElement('i'); i.textContent = name.slice(0, 3); bt.replaceChildren(i, name.slice(3)); }
   }
-  // ---------- живой аватар Visi (главный экран + шапка + кешированные иконки сообщений) ----------
-  const AV = { hero: null, header: null, preview: null, phase: 'idle', snapKey: '', snapUrl: '' };
-  const getAvCfg = () => (window.VisiUI ? window.VisiUI.normalizeAvatar(S.settings && S.settings.avatar) : { enabled: false });
-  const avAllowed = () => !!window.VisiUI && !!window.VisiCore && getAvCfg().enabled;
-  function avSetPhase(phase) {
-    AV.phase = phase;
-    const hdr = $('headerAvatar');
-    if (hdr) hdr.dataset.phase = phase;
-    const mood = getAvCfg().restingMood || 'calm';
-    for (const ctrl of [AV.hero, AV.header]) {
-      if (!ctrl) continue;
-      if (phase === 'thinking') { ctrl.setActivity('thinking'); ctrl.feel('curious', { over: 0.35 }); }
-      else if (phase === 'working') { ctrl.setActivity('working'); ctrl.feel('curious', { over: 0.35 }); }
-      else if (phase === 'speaking') { ctrl.setActivity('speaking'); ctrl.feel('warm', { over: 0.3 }); }
-      else if (phase === 'approval') { ctrl.setActivity('listening'); ctrl.feel('unsure', { over: 0.3 }); ctrl.accent('tilt', { size: 0.9 }); }
-      else if (phase === 'error') { ctrl.setActivity('idle'); ctrl.feel('startled', { over: 0.25, hold: 2.2 }); }
-      else if (phase === 'done') { ctrl.setActivity('idle'); ctrl.feel('delighted', { over: 0.25, hold: 1.8, settleMotion: true }); ctrl.accent('soft-nod', { size: 1 }); }
-      else { ctrl.setActivity('idle'); ctrl.feel(mood, { over: 0.45 }); }
-    }
-  }
-  function syncAvatars() {
-    const cfg = getAvCfg();
-    const ok = avAllowed();
-    const lk = S.settings.look || {};
-    const heroSrc = `icons/${lk.icon ? 'icon-' + lk.icon : 'main'}.png`;
-    // 1) Приветствие (#sparkBig)
-    const spark = $('sparkBig');
-    if (spark) {
-      if (ok && cfg.showInWelcome) {
-        let cv = spark.querySelector('canvas.visi-hero-canvas');
-        if (!cv) {
-          spark.innerHTML = '';
-          spark.classList.add('visi-hero-on');
-          cv = document.createElement('canvas');
-          cv.className = 'visi-hero-canvas';
-          cv.width = 240; cv.height = 240;
-          cv.setAttribute('aria-label', 'Аватар Jarvis');
-          spark.title = 'Нажмите, чтобы поприветствовать · правый клик — настроить аватар';
-          spark.onclick = () => { if (AV.hero) AV.hero.greet(); };
-          spark.oncontextmenu = (e) => { e.preventDefault(); openSettings('interface'); };
-          spark.append(cv);
-          if (AV.hero) { AV.hero.destroy(); AV.hero = null; }
-          AV.hero = window.VisiUI.createAvatarController(cv, cfg, { framing: 'bust' });
-          if (!AV.hero) { spark.classList.remove('visi-hero-on'); spark.innerHTML = `<img class="hero-img" src="${heroSrc}" alt="">`; }
-        } else if (AV.hero) {
-          AV.hero.updateConfig(cfg);
-        }
-      } else {
-        if (AV.hero) { AV.hero.destroy(); AV.hero = null; }
-        spark.classList.remove('visi-hero-on');
-        spark.onclick = null; spark.oncontextmenu = null; spark.title = '';
-        spark.innerHTML = `<img class="hero-img" src="${heroSrc}" alt="">`;
-      }
-    }
-    // 2) Компактный кружок в верхней панели (#headerAvatar)
-    const hdr = $('headerAvatar');
-    const hdrCv = $('headerAvatarCanvas');
-    if (hdr && hdrCv) {
-      if (ok && cfg.showInHeader) {
-        hdr.hidden = false;
-        if (!AV.header) AV.header = window.VisiUI.createAvatarController(hdrCv, cfg, { framing: 'face' });
-        else AV.header.updateConfig(cfg);
-        if (!AV.header) hdr.hidden = true;
-        hdr.onclick = () => { if (AV.header) AV.header.greet(); };
-        hdr.oncontextmenu = (e) => { e.preventDefault(); openSettings('interface'); };
-      } else {
-        if (AV.header) { AV.header.destroy(); AV.header = null; }
-        hdr.hidden = true;
-      }
-    }
-    // 3) Обновляем кеш иконки для сообщений AI
-    const key = JSON.stringify([cfg.figure, cfg.head, cfg.body, cfg.restingMood, cfg.expressiveness, cfg.spikiness]);
-    if (ok && cfg.showInMessages && key !== AV.snapKey) {
-      AV.snapKey = key;
-      window.VisiUI.snapshot(cfg, { framing: 'face', size: 64 }).then((url) => {
-        if (url && AV.snapKey === key) {
-          AV.snapUrl = url;
-          document.querySelectorAll('.msg.ai .ai-ava').forEach((img) => { img.src = url; img.hidden = false; });
-        }
-      });
-    } else if (!ok || !cfg.showInMessages) {
-      document.querySelectorAll('.msg.ai .ai-ava').forEach((img) => { img.hidden = true; });
-    }
-  }
-  function decorateAiAvatar(el) {
-    if (!el || !avAllowed() || !getAvCfg().showInMessages) return el;
-    if (el.querySelector(':scope > .ai-ava')) return el;
-    const img = h('img', { class: 'ai-ava', alt: '', 'aria-hidden': 'true' });
-    if (AV.snapUrl) img.src = AV.snapUrl;
-    else {
-      img.hidden = true;
-      window.VisiUI.snapshot(getAvCfg(), { framing: 'face', size: 64 }).then((url) => {
-        if (url) { AV.snapUrl = url; img.src = url; img.hidden = false; }
-      });
-    }
-    el.prepend(img);
-    el.classList.add('has-ava');
-    return el;
-  }
-
   function applyLook() {
     const lk = S.settings.look || {}, root = document.documentElement;
     root.classList.toggle('glass', (lk.glass || 0) > 0); root.classList.toggle('glow', lk.glow !== false);
     root.style.setProperty('--glass', String((lk.glass || 0) / 100)); root.style.setProperty('--blur', Math.round((lk.glass || 0) * 0.26) + 'px');
     root.style.setProperty('--r', (lk.radius || 16) + 'px'); root.dataset.bg = lk.bg || 'plain';
-    const heroSrc = `icons/${lk.icon ? 'icon-' + lk.icon : 'main'}.png`; if ($('sparkBig') && !AV.hero) $('sparkBig').innerHTML = `<img class="hero-img" src="${heroSrc}" alt="">`;
+    const heroSrc = `icons/${lk.icon ? 'icon-' + lk.icon : 'main'}.png`; if ($('sparkBig')) $('sparkBig').innerHTML = `<img class="hero-img" src="${heroSrc}" alt="">`;
     const logo = $('logoIcon'); if (logo) logo.innerHTML = `<img class="logo-img" src="icons/${lk.icon ? 'icon-' + lk.icon : 'main'}.png" alt="">`;
     if (api.appVersion && $('snavVer') && !$('snavVer').textContent) api.appVersion().then((v) => { $('snavVer').textContent = 'Jarvis v' + v; });
     if (api.setZoom) api.setZoom({ sm: 0.92, md: 1, lg: 1.12 }[S.settings.fontSize] || 1);
@@ -217,7 +117,6 @@
     document.documentElement.style.setProperty('--accent', lc.color || a[0]); document.documentElement.style.setProperty('--accent2', lc.color || a[1]);
     document.body.style.fontFamily = { serif: 'Georgia, serif', mono: 'Consolas, monospace', system: '"Segoe UI", sans-serif' }[lc.font] || '';
     document.documentElement.classList.toggle('side-right', lc.side === 'right'); applyBrand();
-    if (!SW) syncAvatars();
   }
 
   function renderChrome() {
@@ -326,7 +225,7 @@
     for (const m of hist) {
       if (m.role === 'user') box.append(userBubble(m));
       else if (m.role === 'assistant') {
-        if (m.text) box.append(decorateAiAvatar(aiActs(h('div', { class: 'msg ai', html: md(m.text) }), m.text)));
+        if (m.text) box.append(aiActs(h('div', { class: 'msg ai', html: md(m.text) }), m.text));
         for (const c of m.toolCalls || []) {
           const r = results.get(c.id);
           const state = !r ? 'error' : r.denied ? 'denied' : /^(ERROR|TIMEOUT)/.test(r.text || '') ? 'error' : 'ok';
@@ -426,6 +325,13 @@
   // Экран агентов: слева список (поиск, группы), справа выбранный агент (настройки, история, чат)
   const AG = { sel: '', q: '', drafts: {}, built: null, histKey: '' };
   const agList = () => S.chats.filter((c) => c.agent);
+  const face = (c) => {   // у каждого агента свой персонаж и оттенок
+    let n = 0; for (const ch of String(c.id)) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
+    const img = document.createElement('img'); img.alt = ''; img.className = 'face' + (S.runs.has(c.id) ? ' busy' : '');
+    img.src = `faces/${['visitor', 'keeper', 'sprout', 'sentinel', 'lantern', 'flame', 'warden'][n % 7]}.png`;
+    img.style.filter = `hue-rotate(${(n >>> 3) % 12 * 30}deg)`; return img;
+  };
+
   const paused = () => (S.paused = S.paused || {});
   function agStop(id, pause) {
     if (pause) paused()[id] = true; else delete paused()[id];
@@ -433,7 +339,9 @@
   }
   async function agSend(id, text) { delete paused()[id]; await sendToAgent(id, text); AG.histKey = ''; renderAgents(); }
   const agResume = (id) => agSend(id, 'Продолжай с того места, где остановился.');
+  window.__app = { get h() { return h; }, get $() { return $; }, get S() { return S; }, get AG() { return AG; }, get agList() { return agList; }, get paused() { return paused; }, get renderAgDetail() { return renderAgDetail; }, get openAgentDialog() { return openAgentDialog; } };
   function renderAgents() {
+    if (window.Rooms) return window.Rooms.render();
     const box = $('agentsView');
     if (!box.querySelector('.ag-split')) {
       box.innerHTML = ''; AG.built = null;
@@ -461,7 +369,7 @@
       if (g !== group) { group = g; list.append(h('div', { class: 'ag-group' }, g)); }
       const run = S.runs.has(c.id);
       list.append(h('button', { class: 'ag-item' + (AG.sel === c.id ? ' on' : ''), onclick: () => { AG.sel = c.id; renderAgents(); } },
-        h('div', { class: 'ag-title' }, h('i', { class: 'ag-dot' + (run ? ' on' : '') }), h('b', {}, c.agent.name), c.agent.main ? h('span', { class: 'free' }, 'главный') : null),
+        h('div', { class: 'ag-title' }, face(c), h('i', { class: 'ag-dot' + (run ? ' on' : '') }), h('b', {}, c.agent.name), c.agent.main ? h('span', { class: 'free' }, 'главный') : null),
         h('span', { class: 'd' }, run ? (S.agentStatus[c.id] || 'Работает…') : paused()[c.id] ? 'На паузе' : 'Готов')));
     }
   }
@@ -563,14 +471,14 @@
       } }, 'Создать'))));
     document.body.append(ov); title.focus();
   }
-  function openAgentDialog() {
+  function openAgentDialog(roomId) {
     const name = h('input', { class: 'ctl', placeholder: 'Например: Исследователь' }), role = h('input', { class: 'ctl', placeholder: 'Роль одной фразой: «ищешь в интернете и сжато докладываешь»' });
     const prov = provSelect(''), task = h('textarea', { class: 'ctl', rows: 3, placeholder: 'Задание (можно пусто и дать позже)' }), ov = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === ov) ov.remove(); } });
     ov.append(h('div', { class: 'dlg wide' }, h('h3', {}, 'Новый агент'),
-      h('div', { class: 'field' }, h('label', {}, 'Имя'), name), h('div', { class: 'field' }, h('label', {}, 'Роль'), role), h('div', { class: 'field' }, h('label', {}, 'Провайдер и модель'), prov), h('div', { class: 'field' }, h('label', {}, 'Задание'), task),
+      h('div', { class: 'field' }, h('label', {}, 'Имя'), name), h('div', { class: 'field' }, h('label', {}, 'Роль'), role), window.Rooms ? window.Rooms.lookField() : null, h('div', { class: 'field' }, h('label', {}, 'Провайдер и модель'), prov), h('div', { class: 'field' }, h('label', {}, 'Задание'), task),
       h('div', { class: 'btns' }, h('button', { class: 'btn', onclick: () => ov.remove() }, 'Отмена'),
         h('button', { class: 'btn primary', onclick: async () => {
-          const r = await api.agentCreate({ name: name.value || 'Агент', role: role.value, ...splitProv(prov.value) }); S.chats = r.chats; ov.remove();
+          const r = await api.agentCreate({ name: name.value || 'Агент', role: role.value, ...splitProv(prov.value) }); S.chats = r.chats; ov.remove(); if (window.Rooms) window.Rooms.afterCreate(r.id, roomId);
           if (task.value.trim()) await sendToAgent(r.id, task.value.trim()); renderAgents();
         } }, 'Создать'))));
     document.body.append(ov); name.focus();
@@ -590,7 +498,6 @@
       if (S.chat && ev.chatId === S.chatId) S.chat.title = ev.title || S.chat.title;
       S.runs.delete(ev.chatId); syncRunning(); finishLive();
       if (!ev.live && ev.chatId === S.chatId && S.settings.live && S.settings.live.autoSpeak && S.lastReply) { const t = S.lastReply; S.lastReply = ''; speakChat(t, null); } renderChats(); setStatus(); $('title').textContent = S.chat ? S.chat.title : '';
-      if (ev.chatId === S.chatId && AV.phase !== 'error') avSetPhase('done');
       if (S.chat && ev.chatId === S.chatId) api.getChat(S.chatId).then((c) => { if (c && !S.running) S.chat = c; });
       return;
     }
@@ -598,20 +505,20 @@
     if (ev.type === 'approval' && S.view === 'agents') return;
     switch (ev.type) {
       case 'usage': if (ev.chatId === S.chatId && S.chat) { S.chat.tokens = ev.chatTotal; } S.settings.usage = { date: new Date().toISOString().slice(0, 10), ...ev.day }; updateTokens(); break;
-      case 'status': setStatus(ev.text, ev.text.startsWith('Жду') ? 'wait' : undefined); if (ev.text.startsWith('Жду')) avSetPhase('approval'); else avSetPhase('thinking'); break;
-      case 'assistant-start': S.live = { text: '', el: decorateAiAvatar(h('div', { class: 'msg ai cursor' })) }; $('messages').append(S.live.el); avSetPhase('speaking'); scrollDown(); break;
+      case 'status': setStatus(ev.text, ev.text.startsWith('Жду') ? 'wait' : undefined); break;
+      case 'assistant-start': S.live = { text: '', el: h('div', { class: 'msg ai cursor' }) }; $('messages').append(S.live.el); scrollDown(); break;
       case 'assistant-delta':
         if (!S.live) break;
         S.live.text += ev.text;
-        if (!S.live.raf) S.live.raf = requestAnimationFrame(() => { if (S.live) { S.live.raf = 0; S.live.el.innerHTML = md(S.live.text); decorateAiAvatar(S.live.el); scrollDown(); } });
+        if (!S.live.raf) S.live.raf = requestAnimationFrame(() => { if (S.live) { S.live.raf = 0; S.live.el.innerHTML = md(S.live.text); scrollDown(); } });
         break;
-      case 'assistant-end': if (S.live) { S.live.el.classList.remove('cursor'); S.live.el.innerHTML = md(ev.text || S.live.text); decorateAiAvatar(S.live.el); aiActs(S.live.el, ev.text || S.live.text); S.lastReply = ev.text || S.live.text; S.live = null; scrollDown(); } break;
-      case 'tool': { const c = cards.get(ev.callId) || makeCard(ev.callId, ev.name, ev.summary); c.update(ev); if (ev.state === 'running' || ev.state === 'pending') avSetPhase('working'); else if (ev.state === 'error') avSetPhase('error'); else avSetPhase('thinking'); scrollDown(); break; }
-      case 'approval': { const c = cards.get(ev.callId); if (c) c.ask(ev); avSetPhase('approval'); scrollDown(true); break; }
+      case 'assistant-end': if (S.live) { S.live.el.classList.remove('cursor'); S.live.el.innerHTML = md(ev.text || S.live.text); aiActs(S.live.el, ev.text || S.live.text); S.lastReply = ev.text || S.live.text; S.live = null; scrollDown(); } break;
+      case 'tool': { const c = cards.get(ev.callId) || makeCard(ev.callId, ev.name, ev.summary); c.update(ev); scrollDown(); break; }
+      case 'approval': { const c = cards.get(ev.callId); if (c) c.ask(ev); scrollDown(true); break; }
       case 'model': $('messages').append(h('div', { class: 'note autonote' }, `⟳ ${ev.label}${ev.reason ? ' — ' + ev.reason : ''}`)); scrollDown(); break;
       case 'error': $('messages').append(h('div', { class: 'msg err' }, 'Ошибка: ' + ev.text, h('div', { class: 'errbtns' },
-        h('button', { class: 'btn sm primary', onclick: continueRun }, 'Продолжить'), h('button', { class: 'btn sm', onclick: retryRun }, 'Повторить')))); setStatus('Ошибка', 'bad'); avSetPhase('error'); scrollDown(true); break;
-      case 'limit': $('messages').append(h('div', { class: 'msg err' }, `Достигнут лимит шагов (${ev.steps}). Задачу можно продолжить с того же места.`, h('div', { class: 'errbtns' }, h('button', { class: 'btn sm primary', onclick: continueRun }, 'Продолжить')))); avSetPhase('error'); scrollDown(true); break;
+        h('button', { class: 'btn sm primary', onclick: continueRun }, 'Продолжить'), h('button', { class: 'btn sm', onclick: retryRun }, 'Повторить')))); setStatus('Ошибка', 'bad'); scrollDown(true); break;
+      case 'limit': $('messages').append(h('div', { class: 'msg err' }, `Достигнут лимит шагов (${ev.steps}). Задачу можно продолжить с того же места.`, h('div', { class: 'errbtns' }, h('button', { class: 'btn sm primary', onclick: continueRun }, 'Продолжить')))); scrollDown(true); break;
     }
     $('welcome').hidden = true;
   }
@@ -850,7 +757,6 @@
       item('⌁', 'Ссылка', 'текст страницы закрепляется', async () => { const v = await askText('Закрепить ссылку', 'https://…', false); if (v) addPin('url', v); }),
       item('✎', 'Заметка', 'ваши условия для этого чата', async () => { const v = await askText('Заметка для чата', 'Например: отвечай кратко, проект на C#, не трогай папку bin', true); if (v) addPin('note', v); }),
       item('✦', 'Навыки', 'включить или отключить', () => openSkillsDialog()),
-      item('⤓', 'Из GitHub (агент)', 'вставить ссылку на репозиторий — создать промпт или установить', () => openSettings('skills')),
       h('hr'),
       item('▨', 'Изображение', 'только к следующему сообщению', () => addPin('image')),
       h('div', { class: 'mh' }, 'Можно также перетащить файлы в окно или вставить картинку из буфера (Ctrl+V).'));
@@ -926,8 +832,7 @@
   // Настройки — отдельное окно. В главном окне это только команда его открыть; само окно (SW) показывает страницу настроек.
   const SW = location.hash.startsWith('#settings');
   function openSettings(tab, sel) {
-    if (!SW) { api.openSettingsWindow({ tab: tab || ui.tab, sel }); if (!window.ORBIT_TEST_INLINE) return; }
-    openSettingsHere(tab, sel);
+        openSettingsHere(tab, sel);
   }
   function openSettingsHere(tab, sel) {
     ui.tab = ({ general: 'agent', extensions: 'skills' }[tab]) || tab || ui.tab;
@@ -936,7 +841,6 @@
     $('settings').hidden = false; renderSettings();
   }
   async function closeSettings() {
-    if (AV.preview) { AV.preview.destroy(); AV.preview = null; }
     if (SW) { api.closeWindow(); return; }
     $('settings').hidden = true; api.unwatchClipboard(); ui.watching = null;
     S.settings = (await api.getState()).settings; renderChrome();
@@ -1023,89 +927,6 @@
       h('button', { class: 'btn', onclick: async () => { const r = await api.skillsImport(); if (r.error) toast(r.error); else if (!r.canceled) { toast('Навык импортирован'); renderSettings(); } } }, 'Импортировать папку…'),
       h('button', { class: 'btn', onclick: () => { extUi.creating = true; renderSettings(); } }, 'Создать навык'),
       h('button', { class: 'btn', onclick: () => api.skillsOpen() }, 'Открыть папку навыков')));
-
-    // ---- Установщик репозиториев GitHub и генератор промпта для агента ----
-    const repoUi = (extUi.repo ||= { url: '', goal: '', busy: false, report: null, error: '', prompt: '' });
-    const kindLabels = { skill: 'SKILL.md', mcp: 'MCP-сервер', avatar: 'Аватар', ui: 'UI-модуль', package: 'Пакет', python: 'Python', other: 'Репозиторий' };
-    wrap.append(h('h3', { class: 'sh' }, 'Установка из GitHub (промпт для агента)'));
-    wrap.append(h('div', { class: 'hint' }, 'Вставьте ссылку на любой GitHub-репозиторий (навык, MCP-сервер, аватар, тему или инструмент). Jarvis проверит структуру и лицензию и соберёт готовый промпт — агент сам разберётся, установит и обновит настройки с вашим подтверждением.'));
-    const rUrl = h('input', { class: 'ctl wide', placeholder: 'https://github.com/owner/repo или owner/repo', value: repoUi.url, oninput: (e) => { repoUi.url = e.target.value; } });
-    const rGoal = h('input', { class: 'ctl wide', placeholder: 'Что нужно сделать? (необязательно, например: добавь аватарки в чат и кружок в Live)', value: repoUi.goal, oninput: (e) => { repoUi.goal = e.target.value; } });
-    const runInspect = async (presetUrl) => {
-      if (presetUrl) { repoUi.url = presetUrl; rUrl.value = presetUrl; }
-      const u = repoUi.url.trim();
-      if (!u) return toast('Введите ссылку на GitHub-репозиторий');
-      repoUi.busy = true; repoUi.error = ''; renderSettings();
-      const res = await api.repoInspect({ url: u, goal: repoUi.goal.trim() });
-      repoUi.busy = false;
-      if (!res || !res.ok) { repoUi.error = (res && res.error) || 'Не удалось проверить репозиторий'; repoUi.report = null; }
-      else { repoUi.report = res; repoUi.prompt = res.prompt || ''; }
-      renderSettings();
-    };
-    const rForm = h('div', { class: 'repo-card' },
-      h('div', { class: 'repo-row' }, rUrl, h('button', { class: 'btn primary', disabled: repoUi.busy, onclick: () => runInspect() }, repoUi.busy ? 'Проверяю…' : 'Проверить')),
-      rGoal,
-      h('div', { class: 'repo-chips' },
-        h('span', { class: 'hint', style: 'margin:0' }, 'Примеры:'),
-        h('button', { class: 'chip', onclick: () => runInspect('joshkim456/visi') }, 'joshkim456/visi'),
-        h('button', { class: 'chip', onclick: () => runInspect('modelcontextprotocol/servers') }, 'MCP servers')));
-    wrap.append(rForm);
-    if (repoUi.error) wrap.append(h('div', { class: 'hint bad' }, repoUi.error));
-    if (repoUi.report) {
-      const rp = repoUi.report, an = rp.analysis || {};
-      const pArea = h('textarea', { class: 'ctl wide repo-prompt', rows: 9, value: repoUi.prompt, oninput: (e) => { repoUi.prompt = e.target.value; } });
-      pArea.value = repoUi.prompt;
-      const sendToAgent = async () => {
-        const text = (repoUi.prompt || '').trim();
-        if (!text) return;
-        await api.repoSaveExt({ fullName: rp.fullName, url: rp.url, kind: an.primaryKind || 'other', description: rp.description || '', license: an.license || '' });
-        if (SW) { await copyDone(text, 'Промпт скопирован — вставьте его в чат агента'); return; }
-        $('settings').hidden = true;
-        if (typeof setView === 'function') setView('chats');
-        if (S.chat && S.chat.history && S.chat.history.length) await newChat();
-        $('input').value = text; autoGrow(); $('input').focus();
-        toast('Промпт вставлен в чат — нажмите Enter, чтобы запустить агента');
-      };
-      wrap.append(h('div', { class: 'repo-result' },
-        h('div', { class: 'repo-head' },
-          h('div', {},
-            h('div', { class: 't' }, rp.fullName, ' ',
-              ...(an.kinds || []).map((k) => h('span', { class: 'chipst st-run' }, kindLabels[k] || k))),
-            h('div', { class: 'd' }, (rp.description || 'Без описания') + (rp.stars ? ` · ★ ${rp.stars}` : '') + (rp.language ? ` · ${rp.language}` : ''))),
-          h('span', { class: 'chipst ' + (an.permissive ? 'st-good' : 'st-warn') }, an.license || 'лицензия ?')),
-        ...(an.hints || []).map((ht) => h('div', { class: 'hint' }, '• ' + ht)),
-        h('div', { class: 'd', style: 'margin:8px 0 4px;font-weight:600' }, 'Готовый промпт для вашего агента (можно отредактировать):'),
-        pArea,
-        h('div', { class: 'actions' },
-          h('button', { class: 'btn primary', onclick: sendToAgent }, 'Отправить агенту в чат'),
-          h('button', { class: 'btn', onclick: () => copyDone(repoUi.prompt, 'Промпт скопирован') }, 'Копировать промпт'),
-          an.skills && an.skills.length ? h('button', { class: 'btn', onclick: async () => {
-            toast('Устанавливаю навыки…');
-            const f = await api.skillsGhFind(rp.url);
-            if (!f.ok) return toast(f.error);
-            const r2 = await api.skillsGhInstall(f.items.map((x) => x.i));
-            await api.repoSaveExt({ fullName: rp.fullName, url: rp.url, kind: 'skill', description: rp.description || '', license: an.license || '' });
-            toast(`Установлено навыков: ${r2.added}`); renderSettings();
-          } }, `Установить навыки (${an.skills.length})`) : null,
-          h('button', { class: 'btn', onclick: async () => {
-            S.settings.extensions = await api.repoSaveExt({ fullName: rp.fullName, url: rp.url, kind: an.primaryKind || 'other', description: rp.description || '', license: an.license || '' });
-            toast('Сохранено в список расширений'); renderSettings();
-          } }, 'Сохранить'),
-          h('button', { class: 'btn', onclick: () => api.openExternal(rp.url) }, 'Открыть GitHub'))));
-    }
-    const savedExts = Array.isArray(S.settings.extensions) ? S.settings.extensions : [];
-    if (savedExts.length) {
-      wrap.append(h('div', { class: 'd', style: 'margin:10px 0 4px;font-weight:600' }, 'Сохранённые репозитории'));
-      for (const ex of savedExts) {
-        wrap.append(h('div', { class: 'sec-row' },
-          h('div', {}, h('div', { class: 't' }, ex.fullName, ' ', h('span', { class: 'chipst st-none' }, kindLabels[ex.kind] || ex.kind || 'репо')),
-            h('div', { class: 'd' }, (ex.description || ex.url) + (ex.license ? ` · ${ex.license}` : ''))),
-          h('div', { class: 'actions' },
-            h('button', { class: 'btn sm', onclick: () => runInspect(ex.url) }, 'Промпт'),
-            h('button', { class: 'btn sm', onclick: () => api.openExternal(ex.url) }, 'GitHub'),
-            h('button', { class: 'btn sm danger', onclick: async () => { S.settings.extensions = await api.repoRemoveExt(ex.url); renderSettings(); } }, 'Убрать'))));
-      }
-    }
 
     wrap.append(h('h3', { class: 'sh' }, 'Серверы MCP (внешние инструменты)'),
       h('div', { class: 'hint wait' }, 'MCP-сервер — это программа, которая запускается на вашем ПК с вашими правами. Подключайте только те, которым доверяете. Пока сервер не «доверенный», каждый его вызов требует вашего подтверждения.'));
@@ -1319,8 +1140,8 @@
   }
 
   const TAB_TITLES = { providers: 'Провайдеры и модели', agent: 'Агент', voice: 'Голос и Live', interface: 'Интерфейс', skills: 'Навыки', mcp: 'Инструменты (MCP)', memory: 'Память', security: 'Безопасность', data: 'Данные и бэкап', cloud: 'Облако', monitor: 'Мониторинг', telegram: 'Telegram', local: 'Локальная модель', diag: 'Диагностика' };
-  const GEN_PARTS = { agent: ['Авто-режим', 'Генерация', 'Агент'], voice: ['Голосовой ввод и Live-режим'], interface: ['Аватар (Visi)', 'Интерфейс'], data: ['Данные'] };
-  const EXT_PARTS = { skills: ['Навыки (Skills)', 'Установка из GitHub (промпт для агента)'], mcp: ['Серверы MCP (внешние инструменты)', 'Проверенные примеры'] };
+  const GEN_PARTS = { agent: ['Авто-режим', 'Генерация', 'Агент'], voice: ['Голосовой ввод и Live-режим'], interface: ['Интерфейс', 'Аватар'], data: ['Данные'] };
+  const EXT_PARTS = { skills: ['Навыки (Skills)'], mcp: ['Серверы MCP (внешние инструменты)', 'Проверенные примеры'] };
   function filterSections(wrap, titles) {                    // оставляем только нужные разделы по заголовкам
     if (!wrap) return; let keep = false;
     for (const c of [...wrap.children]) { if (c.classList && c.classList.contains('sh')) keep = titles.includes(c.textContent); if (!keep) c.remove(); }
@@ -1337,7 +1158,6 @@
     flush();
   }
   function renderSettings() {
-    if (AV.preview) { AV.preview.destroy(); AV.preview = null; }
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === ui.tab));
     $('paneTitle').textContent = TAB_TITLES[ui.tab] || 'Настройки';
     const noSearch = ['providers', 'skills'].includes(ui.tab);   // у провайдеров и навыков свой поиск
@@ -1685,83 +1505,6 @@
       row('Тайм-аут команд по умолчанию, сек', 'Для PowerShell-команд агента (5–600).', num(s.commandTimeoutSec, 5, 600, 5, (v) => save({ commandTimeoutSec: v }))),
       row('Мигать в панели задач, когда нужно подтверждение', null, sw(s.notify !== false, (v) => save({ notify: v }))),
 
-      h('h3', { class: 'sh' }, 'Аватар (Visi)'),
-      (() => {
-        const av = getAvCfg();
-        const VUI = window.VisiUI;
-        const figs = (window.VisiCore && window.VisiCore.FIGURE_NAMES) || Object.keys((VUI && VUI.FIGURES_META) || {});
-        const heads = (window.VisiCore && window.VisiCore.HEAD_NAMES) || Object.keys((VUI && VUI.HEADS_META) || {});
-        const bodies = (window.VisiCore && window.VisiCore.BODY_NAMES) || Object.keys((VUI && VUI.BODIES_META) || {});
-        const feels = (window.VisiCore && window.VisiCore.FEELING_NAMES) || Object.keys((VUI && VUI.FEELINGS_META) || {});
-        const pCv = h('canvas', { class: 'av-prev-cv', width: 240, height: 240 });
-        const pCircle = h('canvas', { class: 'av-prev-circle-cv', width: 120, height: 120 });
-        const prevBox = h('div', { class: 'av-studio-top' },
-          h('div', { class: 'av-prev-card' },
-            pCv,
-            h('div', { class: 'av-prev-meta' },
-              h('div', { class: 't' }, ((VUI && VUI.FIGURES_META[av.figure]?.name) || av.figure) + (av.head || av.body ? ' · кастом' : '')),
-              h('div', { class: 'd' }, (VUI && VUI.FIGURES_META[av.figure]?.desc) || 'Живой WebGL-аватар joshkim456/visi'),
-              h('div', { class: 'av-demo-btns' },
-                h('button', { class: 'btn sm', onclick: () => AV.preview && AV.preview.feel('calm', { over: 0.35 }) }, 'Спокойный'),
-                h('button', { class: 'btn sm', onclick: () => AV.preview && AV.preview.feel('curious', { over: 0.35 }) }, 'Любопытный'),
-                h('button', { class: 'btn sm', onclick: () => AV.preview && AV.preview.feel('delighted', { over: 0.3 }) }, 'Радостный'),
-                h('button', { class: 'btn sm', onclick: () => { if (!AV.preview) return; AV.preview.setActivity('working'); setTimeout(() => AV.preview && AV.preview.setActivity('idle'), 2400); } }, 'Шар (работа)'),
-                h('button', { class: 'btn sm', onclick: () => AV.preview && AV.preview.greet() }, 'Привет')))),
-          h('div', { class: 'av-prev-live' },
-            h('div', { class: 'av-circle-sample' }, pCircle),
-            h('div', { class: 'd' }, 'Кружок для Live')));
-        setTimeout(() => {
-          if (!VUI || !document.body.contains(pCv)) return;
-          if (AV.preview) { AV.preview.destroy(); AV.preview = null; }
-          AV.preview = VUI.createAvatarController(pCv, av, { framing: 'bust' });
-          VUI.snapshot(av, { framing: av.liveFraming || 'face', size: 120 }).then((url) => {
-            if (!url || !document.body.contains(pCircle)) return;
-            const im = new Image(); im.onload = () => { const ctx = pCircle.getContext('2d'); if (ctx) { ctx.clearRect(0, 0, 120, 120); ctx.drawImage(im, 0, 0, 120, 120); } }; im.src = url;
-          });
-        }, 20);
-        const grid = h('div', { class: 'av-fig-grid' }, ...figs.map((f) => {
-          const im = h('img', { alt: f, class: 'av-fig-img' });
-          if (VUI) VUI.snapshot({ ...av, figure: f, head: '', body: '' }, { framing: 'bust', size: 96 }).then((u) => { if (u) im.src = u; });
-          const active = av.figure === f && !av.head && !av.body;
-          return h('button', { class: 'av-fig-btn' + (active ? ' on' : ''), title: (VUI && VUI.FIGURES_META[f]?.desc) || f,
-            onclick: async () => { await save({ avatar: { figure: f, head: '', body: '' } }); renderSettings(); } },
-            im, h('span', {}, (VUI && VUI.FIGURES_META[f]?.name) || f));
-        }));
-        const headSel = h('select', { class: 'ctl', onchange: async (e) => { await save({ avatar: { head: e.target.value } }); renderSettings(); } },
-          h('option', { value: '' }, 'По умолчанию'), ...heads.map((k) => h('option', { value: k }, (VUI && VUI.HEADS_META[k]) || k)));
-        headSel.value = av.head || '';
-        const bodySel = h('select', { class: 'ctl', onchange: async (e) => { await save({ avatar: { body: e.target.value } }); renderSettings(); } },
-          h('option', { value: '' }, 'По умолчанию'), ...bodies.map((k) => h('option', { value: k }, (VUI && VUI.BODIES_META[k]) || k)));
-        bodySel.value = av.body || '';
-        const moodSel = h('select', { class: 'ctl', onchange: async (e) => { await save({ avatar: { restingMood: e.target.value } }); renderSettings(); } },
-          ...feels.map((k) => h('option', { value: k }, (VUI && VUI.FEELINGS_META[k]) || k)));
-        moodSel.value = av.restingMood || 'calm';
-        const mkSlider = (val, onEnd) => {
-          const out = h('span', { class: 'rv' }, Math.round(val * 100) + '%');
-          const r = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: val, class: 'range',
-            oninput: (e) => { out.textContent = Math.round(+e.target.value * 100) + '%'; },
-            onchange: (e) => onEnd(+e.target.value) });
-          return h('div', { class: 'range-wrap' }, r, out);
-        };
-        return h('div', { class: 'av-studio' },
-          prevBox,
-          row('Включить живой аватар Visi', 'Анимированные WebGL-персонажи из joshkim456/visi (MIT). При отключении возвращаются обычные значки PNG.', sSwitch(av.enabled, async (v) => { await save({ avatar: { enabled: v } }); renderSettings(); })),
-          h('div', { class: 'sec-row stack' }, h('div', { class: 't' }, 'Выберите персонажа'), grid),
-          row('Своя комбинация: голова', 'Смешайте любую из 8 голов с любым из 7 тел (56 образов).', headSel),
-          row('Своя комбинация: тело', null, bodySel),
-          row('Настроение в покое', 'Эмоция, в которую аватар возвращается после ответа или задачи.', moodSel),
-          row('Выразительность', 'Насколько сильно эмоции двигают лицо, голову и плечи.', mkSlider(av.expressiveness, (v) => save({ avatar: { expressiveness: v } }))),
-          row('Высота шипов (при работе)', 'В форме шара и в ярких эмоциях.', mkSlider(av.spikiness, (v) => save({ avatar: { spikiness: v } }))),
-          row('Режим в Live-окне', 'Кружочная версия Visi с подсветкой по звуку или классический шар.', seg([['visi', 'Visi (кружок)'], ['orb', 'Классический шар']], av.liveMode || 'visi', (v) => save({ avatar: { liveMode: v } }))),
-          row('Кадрирование в Live-кружке', null, seg([['face', 'Крупно лицо'], ['bust', 'По пояс']], av.liveFraming || 'face', (v) => save({ avatar: { liveFraming: v } }))),
-          row('Стиль кружка Live', null, seg([['glow', 'Свечение'], ['clean', 'Чистый'], ['minimal', 'Без рамки']], av.liveCircleStyle || 'glow', (v) => save({ avatar: { liveCircleStyle: v } }))),
-          row('Следить взглядом за курсором', null, sSwitch(av.followPointer, (v) => save({ avatar: { followPointer: v } }))),
-          row('Собираться в шар при работе инструментов', null, sSwitch(av.ballWhileWorking, (v) => save({ avatar: { ballWhileWorking: v } }))),
-          row('Показывать на главном экране', null, sSwitch(av.showInWelcome, (v) => save({ avatar: { showInWelcome: v } }))),
-          row('Показывать кружок в верхней панели', null, sSwitch(av.showInHeader, (v) => save({ avatar: { showInHeader: v } }))),
-          row('Показывать иконку у ответов агента', null, sSwitch(av.showInMessages, (v) => save({ avatar: { showInMessages: v } }))));
-      })(),
-
       h('h3', { class: 'sh' }, 'Интерфейс'),
       row('Цвет акцента', null, h('div', { class: 'swatches' }, ...Object.entries(ACCENTS).map(([k, c]) => h('button', { class: 'sw' + (s.accent === k ? ' on' : ''), title: k, style: `background:${c[0]}`, onclick: async () => { await save({ accent: k }); renderSettings(); } })))),
       h('div', { class: 'sec-row stack' }, h('div', {}, h('div', { class: 't' }, 'Значок Jarvis'), h('div', { class: 'd' }, 'Показывается в меню и на панели задач. Значок файла установщика и ярлыка на рабочем столе задаётся при сборке.')),
@@ -1780,6 +1523,9 @@
       row('Скругление углов', null, seg([[8, 'Строгое'], [16, 'Мягкое'], [22, 'Круглое']], (s.look && s.look.radius) || 16, (v) => save({ look: { radius: v } }))),
       row('Размер интерфейса', null, seg([['sm', 'Мелкий'], ['md', 'Обычный'], ['lg', 'Крупный']], s.fontSize, (v) => save({ fontSize: v }))),
       row('Отправка сообщения', 'Стрелки ↑/↓ в поле ввода листают прежние сообщения, как в терминале.', seg([['enter', 'Enter'], ['ctrl-enter', 'Ctrl+Enter']], s.sendKey, (v) => save({ sendKey: v }))),
+
+      h('h3', { class: 'sh' }, 'Аватар'),
+      window.AvatarStudio ? window.AvatarStudio.build({ h, row, sSwitch, seg, rerender: renderSettings }) : null,
 
       h('h3', { class: 'sh' }, 'Данные'),
       row('Папка с данными', 'Настройки (ключи хранятся зашифрованными) и история чатов.', h('button', { class: 'btn', onclick: () => api.openDataFolder() }, 'Открыть')),

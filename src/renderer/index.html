@@ -6,6 +6,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title data-brand>Jarvis</title>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="rooms.css">
+<link rel="stylesheet" href="../glass.css" id="glassCss">
+<link rel="stylesheet" href="../liquid.css" id="liquidCss" disabled>
 </head>
 <body>
 <div class="tray" id="tray" hidden></div>
@@ -27,7 +30,6 @@
       <div class="vtabs" role="tablist"><button id="tabChats" class="on" role="tab">Чаты</button><button id="tabAgents" role="tab">Агенты<i id="agentsBadge" hidden></i></button><button id="tabSched" role="tab">Расписание<i id="schedBadge" hidden></i></button></div>
       <div class="name" id="title">Новый чат</div>
       <div class="tools">
-        <button class="header-ava" id="headerAvatar" title="Аватар Jarvis — клик: поприветствовать · правый клик: настройки" aria-label="Аватар Jarvis" hidden><canvas id="headerAvatarCanvas" width="76" height="76"></canvas><i class="ava-ring"></i></button>
         <button class="iconbtn" id="exportBtn" title="Экспорт чата в Markdown" aria-label="Экспорт чата"></button>
         <button class="iconbtn live" id="liveBtn" title="Live-режим: голосовой разговор (Ctrl+Alt+Space)" aria-label="Live-режим"></button>
         <button class="pill" id="modelPill"><span class="dot" id="pillDot"></span><span id="pillText">Выберите модель</span><span id="pillChevron"></span></button>
@@ -109,8 +111,15 @@
 </div>
 <div class="menu" id="menu" hidden></div>
 <div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
 <script src="../shared/visi.bundle.js"></script>
 <script src="../shared/visi-ui.js"></script>
-<script src="app.js"></script>
+<script src="../shared/avatar-cfg.js"></script>
+<script src="../shared/avatar-studio.js"></script>
+<script src="avatar.js"></script>
+<script src="history.js"></script>
+<script src="rooms.js"></script>
+<script src="voice.js"></script>
+<script src="look.js"></script>
 </body>
 </html>

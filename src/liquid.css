@@ -1,0 +1,16 @@
+/* Liquid Glass: матовое стекло с бликами поверх мягкого цветного фона (без синего свечения) */
+:root{--bg:#efe9f3!important;--side:rgba(255,255,255,.38)!important;--panel:rgba(255,255,255,.45)!important;--panel2:rgba(255,255,255,.65)!important;--line:rgba(255,255,255,.7)!important;--hov:rgba(255,255,255,.7);--user:rgba(255,255,255,.7)!important}
+@media (prefers-color-scheme:dark){:root{--bg:#17131d!important;--side:rgba(255,255,255,.07)!important;--panel:rgba(255,255,255,.09)!important;--panel2:rgba(255,255,255,.16)!important;--line:rgba(255,255,255,.18)!important;--hov:rgba(255,255,255,.14);--user:rgba(255,255,255,.14)!important}}
+html:not(.altron) body{background:radial-gradient(55% 50% at 10% 0,#f7c9a8 0,transparent 70%),radial-gradient(50% 50% at 95% 15%,#d6b5f5 0,transparent 70%),radial-gradient(60% 55% at 60% 105%,#f2b3c9 0,transparent 70%),var(--bg)!important;background-attachment:fixed}
+@media (prefers-color-scheme:dark){html:not(.altron) body{background:radial-gradient(55% 50% at 10% 0,#5a2d3f 0,transparent 70%),radial-gradient(50% 50% at 95% 15%,#3d2a63 0,transparent 70%),radial-gradient(60% 55% at 60% 105%,#4a2740 0,transparent 70%),var(--bg)!important}}
+.side,.top,.composer,.modal,.dlg,.hist,.pill,.sug,.ag-side,.ag-detail,.crew button,.look-card,.caption,.approve,.msg.user,.vtabs,.new{backdrop-filter:blur(28px) saturate(1.8)!important;-webkit-backdrop-filter:blur(28px) saturate(1.8)!important;border:1px solid var(--line)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(255,255,255,.12),0 10px 30px rgba(40,20,70,.12)!important}
+.side{margin:10px 0 10px 10px;border-radius:28px!important}
+.composer{border-radius:34px!important}
+.modal,.dlg,.hist{background:var(--panel2)!important;border-radius:32px!important}
+.vtabs button.on,.tab.active,.tab.on{background:var(--panel2)!important}
+.welcome h1{background:linear-gradient(90deg,#e8875a,#b66ad6 55%,#d96592)!important;-webkit-background-clip:text!important;background-clip:text!important}
+canvas.visi{border:1px solid var(--line)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 14px 36px rgba(60,30,90,.2)}
+
+:root{--theme-accent:#7a4dd8}
+@media (prefers-color-scheme:dark){:root{--theme-accent:#c3a6ff}}
+

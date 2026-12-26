@@ -1,0 +1,95 @@
+/* Стиль Gemini. Отключается кнопкой «Старый интерфейс» */
+:root{--bg:#fff!important;--side:#f0f4f9!important;--panel:#f0f4f9!important;--panel2:#e9eef6!important;--line:#dde3ea!important;--botline:transparent!important;--text:#1f1f1f!important;--soft:#303030!important;--dim:#5f6368!important;--faint:#80868b!important;--user:#e9eef6!important;--bot:transparent!important;--grad:#0b57d0!important;--shadow:none!important;--hov:#e1e7ef;--e:cubic-bezier(.2,.8,.2,1)}
+@media (prefers-color-scheme:dark){:root{--bg:#131314!important;--side:#1e1f20!important;--panel:#1e1f20!important;--panel2:#282a2c!important;--line:#37393b!important;--text:#e3e3e3!important;--soft:#d0d0d0!important;--dim:#c4c7c5!important;--faint:#9aa0a6!important;--user:#282a2c!important;--hov:#333537}}
+html:not(.altron) body{background:var(--bg)!important;font-family:"Google Sans","Segoe UI",Inter,system-ui,sans-serif;color:var(--text)}
+*{scrollbar-color:var(--line) transparent}
+/* боковая панель */
+.side{background:var(--side)!important;border:0!important;padding:16px 12px}
+.new{background:var(--panel2)!important;color:var(--text)!important;border:0!important;border-radius:999px!important;box-shadow:none!important;justify-content:flex-start;padding:12px 18px;font-weight:500}
+.new:hover{background:var(--hov)!important}
+.citem,.item,.nav{border-radius:999px;transition:background .2s var(--e)}
+.citem:hover,.item:hover{background:var(--hov)}
+.citem.on,.citem.active{background:var(--panel2)}
+.side input,.side .search{background:var(--bg);border:0;border-radius:999px}
+.logo i{background:none!important;color:var(--accent)!important}
+/* верх */
+.top{background:transparent!important;border:0!important}
+.vtabs{background:var(--panel);border:0;border-radius:999px;padding:3px}
+.vtabs button,.tab{border-radius:999px;border:0;transition:background .2s var(--e),color .2s}
+.vtabs button.on,.tab.active,.tab.on{background:var(--bg)!important;color:var(--text)!important;box-shadow:0 1px 3px rgba(0,0,0,.15)!important}
+.pill{background:var(--panel);border:0;border-radius:999px}
+/* главный экран: приветствие с градиентом как у Gemini */
+.welcome h1{font-size:44px;font-weight:500;letter-spacing:-.02em;background:linear-gradient(90deg,#4285f4,#9b72cb 55%,#d96570)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important;animation:rise .7s var(--e) both}
+.welcome p{color:var(--dim);animation:rise .7s .08s var(--e) both}
+.has-visi #sparkBig,.hero-img{display:none!important}
+canvas.visi{display:block;width:160px;height:160px;margin:0 auto 14px;border-radius:50%!important;border:0;background:var(--panel);animation:float 5s ease-in-out infinite}
+.sug{background:var(--panel)!important;border:0!important;border-radius:20px!important;padding:16px;transition:background .2s var(--e),transform .25s var(--e);animation:rise .6s var(--e) both}
+.sug:hover{background:var(--panel2)!important;transform:translateY(-3px)}
+.sug:nth-child(2){animation-delay:.07s}.sug:nth-child(3){animation-delay:.14s}.sug:nth-child(4){animation-delay:.21s}
+.sug b{color:var(--accent)!important}
+.primary-btn,.btn.primary{background:var(--accent)!important;color:var(--bg)!important;border:0;border-radius:999px!important;box-shadow:none!important;transition:filter .2s,transform .2s var(--e)}
+.primary-btn:hover{filter:brightness(1.1);transform:translateY(-1px)}
+/* чат */
+.msg{animation:rise .35s var(--e) both}
+.msg.user{background:var(--user)!important;color:var(--text)!important;border:0!important;border-radius:22px 22px 6px 22px!important}
+.msg.ai{background:none!important;border:0!important}
+.composer{background:var(--panel)!important;border:0!important;border-radius:32px!important;box-shadow:none!important;transition:background .2s}
+.composer:focus-within{background:var(--panel2)!important}
+.composer textarea{background:transparent}
+.send{background:var(--accent)!important;color:var(--bg)!important;border:0;box-shadow:none!important;transition:transform .2s var(--e)}
+.send:hover{transform:scale(1.1)}.send:active{transform:scale(.92)}
+.chip,.composer .chip{background:var(--bg);border:0;border-radius:999px}
+/* настройки */
+.modal,.dlg,.hist{background:var(--bg)!important;border:0!important;border-radius:28px!important;box-shadow:0 8px 40px rgba(0,0,0,.25)!important;animation:pop .3s var(--e) both}
+.modal-head{border-bottom:0}
+.tabs{gap:4px}.tab{padding:9px 16px;color:var(--dim)}.tab:hover{background:var(--panel)}
+.modal input,.modal select,.modal textarea,.dlg input,.dlg textarea{background:var(--panel);border:0;border-radius:14px;color:var(--text)}
+.visi-pick{display:inline-block;background:var(--panel);border:0;color:inherit;border-radius:999px}
+.hist-open{display:inline-block}
+.hist-row,.hist-list{border-color:var(--line)}
+/* агенты */
+.ag-side,.ag-detail,.crew button{background:var(--panel)!important;border:0!important;border-radius:24px!important;box-shadow:none!important;backdrop-filter:none}
+.ag-side{margin:8px}.ag-detail{margin:8px 8px 8px 0}
+.face{display:inline-block;width:32px;height:32px;border-radius:50%;vertical-align:middle;margin-right:8px;background:var(--panel2)}
+.crew{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:22px}
+.crew button{width:112px;padding:14px;color:inherit;font-size:12px;cursor:pointer;transition:transform .25s var(--e),background .2s;animation:rise .6s var(--e) both}
+.crew button:hover{transform:translateY(-4px);background:var(--panel2)!important}
+.crew .face{display:block;width:64px;height:64px;margin:0 auto 8px}
+.face.busy{animation:bob 1.4s ease-in-out infinite}
+/* лайв */
+.caption,.approve,.state.error{background:var(--panel)!important;color:var(--text)!important;border:0!important;border-radius:22px!important;box-shadow:0 4px 18px rgba(0,0,0,.18)!important;animation:rise .3s var(--e) both}
+.caption:not(:has(div:not(:empty))){display:none}
+canvas.visi.live{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.72);border-radius:50%;pointer-events:none;border:0;animation:none}
+button{transition:transform .2s var(--e),background .2s var(--e)}button:active{transform:scale(.96)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+@keyframes float{50%{transform:translateY(-6px)}}
+@keyframes bob{50%{transform:translateY(-3px)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.look h3{font-size:13px;color:var(--dim);margin:18px 0 8px;font-weight:500}
+.look-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.look-card{background:var(--panel);border:2px solid transparent;border-radius:20px;padding:10px;color:inherit;cursor:pointer;display:grid;gap:6px;justify-items:center;font-size:12px;transition:transform .25s var(--e),background .2s}
+.look-card:hover{transform:translateY(-3px);background:var(--panel2)}
+.look-card.on{border-color:var(--accent)}
+.look-card img{width:64px;height:64px;border-radius:50%;background:var(--panel2)}
+.look-themes{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.look-themes .btn.on{background:var(--accent);color:var(--bg)}
+.look-open{margin-left:8px}
+.pop-out{margin-right:8px;white-space:nowrap}
+
+:root{--theme-accent:#0b57d0}
+@media (prefers-color-scheme:dark){:root{--theme-accent:#a8c7fa}}
+html.glow .composer::before,html.glow .composer::after{display:none!important}
+/* Altron: красно-чёрная палитра во всех темах */
+html.altron{--bg:#140406!important;--side:#1d0a0d!important;--panel:#241013!important;--panel2:#33161a!important;--line:#4a1a22!important;--text:#f6ecec!important;--soft:#e6d2d3!important;--dim:#c9a9ab!important;--faint:#a98789!important;--user:#33161a!important;--hov:#3d1a1f;--theme-accent:#e5232f}
+html.altron .welcome h1{background:linear-gradient(90deg,#ff6b6b,#e5232f 60%,#b3121c)!important;-webkit-background-clip:text!important;background-clip:text!important}
+html.altron canvas.visi{background:var(--panel2)}
+html.altron .pill,html.altron .vtabs,html.altron .side input,html.altron .chip,html.altron .composer .chip{background:var(--panel2)!important;color:var(--text)}
+html.altron .vtabs button.on,html.altron .tab.active{background:#c3121f!important;color:#fff!important}
+html.altron .primary-btn,html.altron .send,html.altron .new{color:#fff!important}
+html.altron .avatar{background:#c3121f!important}
+
+/* цвет персонажей следует за темой */
+.look-mix{display:flex;gap:12px;align-items:center}.look-sel{display:grid;gap:6px;flex:1}

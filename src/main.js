@@ -33,7 +33,6 @@ const detectLib = require('./core/detect');
 const schedLib = require('./core/scheduler');
 const tg = require('./core/telegram');
 const { createOverlay } = require('./core/overlay');
-const repokit = require('./core/repokit');
 
 app.setName('Jarvis');
 app.setPath('userData', path.join(app.getPath('appData'), 'Orbit'));   // папка данных прежняя: настройки и чаты не теряются
@@ -99,28 +98,9 @@ const memoryDir = path.join(userData, 'memory');
 const getSkills = () => (!settings || settings.skillsEnabled === false ? [] : skillsLib.scanSkills([skillsDir]).filter((s) => !(settings.skillsDisabled || []).includes(s.id)));
 
 let overlay = null;                                  // «курсоры агентов» на экране (создаётся после запуска приложения)
-const installSkillsFromUrl = async (url) => {
-  const found = await ghSkills.find(url);
-  if (!found.length) return { ok: false, added: 0, error: 'SKILL.md не найден в репозитории' };
-  const tmp = path.join(app.getPath('temp'), 'orbit-skills'); let added = 0; const errors = []; const names = [];
-  for (const it of found) {
-    try {
-      const dirs = it.kind === 'zip' ? await ghSkills.downloadZip(it, tmp) : [await ghSkills.download(it, tmp)];
-      for (const d of dirs) { try { const res = await skillsLib.importSkill(d, skillsDir); added++; names.push(res.name); } catch (e) { errors.push(`${path.basename(d)}: ${e.message}`); } }
-    } catch (e) { errors.push(`${it.name}: ${e.message}`); }
-  }
-  fs.rmSync(tmp, { recursive: true, force: true });
-  return { ok: true, added, names, errors };
-};
 const tools = createTools({
   getSettings: () => settings, openExternal, screenshot: takeScreenshot, trash: (p) => shell.trashItem(p), onAct: (e) => overlay && overlay.act(e),
-  extra: [
-    askUserTool(),
-    ...skillsLib.skillTools(getSkills, (s) => { const st = (settings.skillStats ||= {}); const c = (st[s.id] ||= { n: 0, last: 0 }); c.n++; c.last = Date.now(); persist(); }),
-    ...memoryLib.memoryTools(() => memoryDir),
-    ...settingsTools(makeSettingsApi()),
-    ...repokit.repoTools({ inspect: (u) => repokit.inspectRepo(u), installSkills: installSkillsFromUrl })
-  ]
+  extra: [askUserTool(), ...skillsLib.skillTools(getSkills, (s) => { const st = (settings.skillStats ||= {}); const c = (st[s.id] ||= { n: 0, last: 0 }); c.n++; c.last = Date.now(); persist(); }), ...memoryLib.memoryTools(() => memoryDir), ...settingsTools(makeSettingsApi())]
 });
 const mcpMgr = new McpManager(tools, { onChange: () => send('mcp:update', mcpState()) });
 process.on('uncaughtException', (e) => log.error('main', e.stack || e.message));
@@ -130,7 +110,6 @@ process.on('unhandledRejection', (e) => log.error('main', String(e && e.stack ||
 const bool = (v) => (typeof v === 'boolean' ? v : undefined);
 const oneOf = (...xs) => (v) => (xs.includes(v) ? v : undefined);
 const num = (lo, hi) => (v) => (Number.isFinite(+v) && v !== '' && v !== null ? Math.min(hi, Math.max(lo, Math.round(+v))) : undefined);
-const frac = (lo, hi) => (v) => (Number.isFinite(+v) && v !== '' && v !== null ? Math.min(hi, Math.max(lo, Math.round(+v * 100) / 100)) : undefined);
 const SETTABLE = {
   language: oneOf('auto', 'ru', 'en'), reasoning: oneOf('auto', 'off', 'low', 'medium', 'high'), accent: oneOf('violet', 'blue', 'green', 'orange', 'pink'),
   fontSize: oneOf('sm', 'md', 'lg'), sendKey: oneOf('enter', 'ctrl-enter'), fastFinish: bool, notify: bool, stream: bool, failover: bool, smartTools: bool,
@@ -138,22 +117,7 @@ const SETTABLE = {
   temperature: (v) => (v === null ? null : Number.isFinite(+v) && v !== '' ? Math.min(2, Math.max(0, +v)) : undefined),
   customInstructions: (v) => (typeof v === 'string' ? v.slice(0, 4000) : undefined),
   'auto.enabled': bool, 'auto.prefer': oneOf('balanced', 'free', 'quality'), 'auto.orbitForSimple': bool, 'live.speak': bool,
-  'live.rate': (v) => (Number.isFinite(+v) ? Math.min(2, Math.max(0.5, +v)) : undefined), 'live.pauseMs': num(500, 3000),
-  'avatar.enabled': bool,
-  'avatar.figure': oneOf('keeper', 'visitor', 'sprout', 'sentinel', 'lantern', 'flame', 'warden'),
-  'avatar.head': oneOf('', 'small', 'capsule', 'big', 'block', 'pebble', 'drop', 'dome', 'loaf'),
-  'avatar.body': oneOf('', 'mountain', 'column', 'square', 'longneck', 'slight', 'shrug', 'taper'),
-  'avatar.restingMood': oneOf('calm', 'warm', 'curious', 'unsure', 'delighted', 'startled', 'angry', 'deflated', 'docile', 'disdainful', 'neutral'),
-  'avatar.expressiveness': frac(0, 1),
-  'avatar.spikiness': frac(0, 1),
-  'avatar.followPointer': bool,
-  'avatar.ballWhileWorking': bool,
-  'avatar.showInWelcome': bool,
-  'avatar.showInHeader': bool,
-  'avatar.showInMessages': bool,
-  'avatar.liveMode': oneOf('visi', 'orb'),
-  'avatar.liveFraming': oneOf('face', 'bust'),
-  'avatar.liveCircleStyle': oneOf('glow', 'clean', 'minimal')
+  'live.rate': (v) => (Number.isFinite(+v) ? Math.min(2, Math.max(0.5, +v)) : undefined), 'live.pauseMs': num(500, 3000)
 };
 const flat = (o, pre = '', out = {}) => { for (const [k, v] of Object.entries(o || {})) (v && typeof v === 'object' && !Array.isArray(v) ? flat(v, pre + k + '.', out) : (out[pre + k] = v)); return out; };
 const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
@@ -177,13 +141,13 @@ function makeSettingsApi() {
       const before = {}; for (const [k, v] of Object.entries(ok)) { before[k] = getPath(settings, k); setPath(settings, k, v); }
       const id = crypto.randomBytes(3).toString('hex');
       fs.writeFileSync(auditFile, JSON.stringify([...readAudit(), { id, time: Date.now(), before, after: ok }].slice(-50), null, 1));
-      persist(); send('settings:changed', publicSettings()); if (typeof pushLive === 'function') pushLive();
+      persist(); send('settings:changed', publicSettings());
       return `Applied (audit id ${id}): ${Object.keys(ok).join(', ')}`;
     },
     revert(id) {
       const e = readAudit().find((x) => x.id === id); if (!e) return 'ERROR: no such audit id';
       for (const [k, v] of Object.entries(e.before)) setPath(settings, k, v);
-      persist(); send('settings:changed', publicSettings()); if (typeof pushLive === 'function') pushLive(); return `Reverted ${id}: ${Object.keys(e.before).join(', ')}`;
+      persist(); send('settings:changed', publicSettings()); return `Reverted ${id}: ${Object.keys(e.before).join(', ')}`;
     },
     list() { const a = readAudit().slice(-10).reverse(); return a.length ? a.map((e) => `${e.id} ${new Date(e.time).toISOString()} ${Object.keys(e.after).join(', ')}`).join('\n') : '(no changes yet)'; }
   };
@@ -470,27 +434,6 @@ function applySettingsPatch(patch) {
     if (typeof l.elevenKey === 'string' && l.elevenKey !== '•••') cur.elevenKey = l.elevenKey.trim();
     if (typeof l.elevenVoice === 'string') cur.elevenVoice = l.elevenVoice.trim();
     if (l.hotkey !== undefined) { cur.hotkey = !!l.hotkey; registerHotkey(); }
-    pushLive();
-  }
-  if (patch.avatar) {
-    const a = patch.avatar, cur = settings.avatar || (settings.avatar = {});
-    const clampF = (v, fb) => (Number.isFinite(+v) ? Math.min(1, Math.max(0, Math.round(+v * 100) / 100)) : fb);
-    if (a.enabled !== undefined) cur.enabled = !!a.enabled;
-    if (['keeper', 'visitor', 'sprout', 'sentinel', 'lantern', 'flame', 'warden'].includes(a.figure)) cur.figure = a.figure;
-    if (['', 'small', 'capsule', 'big', 'block', 'pebble', 'drop', 'dome', 'loaf'].includes(a.head)) cur.head = a.head;
-    if (['', 'mountain', 'column', 'square', 'longneck', 'slight', 'shrug', 'taper'].includes(a.body)) cur.body = a.body;
-    if (['calm', 'warm', 'curious', 'unsure', 'delighted', 'startled', 'angry', 'deflated', 'docile', 'disdainful', 'neutral'].includes(a.restingMood)) cur.restingMood = a.restingMood;
-    if (a.expressiveness !== undefined) cur.expressiveness = clampF(a.expressiveness, 0.9);
-    if (a.spikiness !== undefined) cur.spikiness = clampF(a.spikiness, 0.3);
-    if (a.followPointer !== undefined) cur.followPointer = !!a.followPointer;
-    if (a.ballWhileWorking !== undefined) cur.ballWhileWorking = !!a.ballWhileWorking;
-    if (a.showInWelcome !== undefined) cur.showInWelcome = !!a.showInWelcome;
-    if (a.showInHeader !== undefined) cur.showInHeader = !!a.showInHeader;
-    if (a.showInMessages !== undefined) cur.showInMessages = !!a.showInMessages;
-    if (['visi', 'orb'].includes(a.liveMode)) cur.liveMode = a.liveMode;
-    if (['face', 'bust'].includes(a.liveFraming)) cur.liveFraming = a.liveFraming;
-    if (['glow', 'clean', 'minimal'].includes(a.liveCircleStyle)) cur.liveCircleStyle = a.liveCircleStyle;
-    pushLive();
   }
   if (patch.look) {
     const k = patch.look, cur = settings.look || {};
@@ -1051,6 +994,28 @@ tools.add({
   name: 'get_settings', category: 'general', danger: false, description: 'Read the current Jarvis settings (no secrets). Use before changing anything. ' + SETTINGS_DOC, schema: { type: 'object', properties: {} }, summarize: () => '',
   async run() { return JSON.stringify(compactSettings(), null, 1).slice(0, 12000); }
 });
+const appEdit = require('./core/appedit');
+ipcMain.handle('apphist:list', () => appEdit.entries());
+ipcMain.handle('apphist:undo', (_e, id) => { if (appEdit.undoTo(String(id))) { app.relaunch(); app.exit(0); } });
+const applied = () => { setTimeout(() => BrowserWindow.getAllWindows().forEach((w) => w.webContents.reloadIgnoringCache()), 1500); return ' Windows reload now; changes in main/core/preload need an app restart.'; };
+const APP_DOC = ' Paths are relative to the Jarvis app folder (src/renderer, src/live, src/main.js, src/core). Read the file first. To add features from a GitHub repo: read it, then edit Jarvis; ask the user before adding anything they did not request.';
+tools.add({
+  name: 'app_edit', category: 'general', danger: true, noSession: true, description: 'Change Jarvis own code/UI by replacing one unique text fragment.' + APP_DOC,
+  schema: { type: 'object', properties: { file: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' } }, required: ['file', 'old_text', 'new_text'] },
+  summarize: (a) => a.file, preview: (a) => `${a.file}\n\n--- было\n${a.old_text}\n+++ станет\n${a.new_text}`,
+  async run(a) { appEdit.replace(a.file, a.old_text, a.new_text); return 'Saved (undo: app_undo or Ctrl+Alt+Z).' + applied(); }
+});
+tools.add({
+  name: 'app_write', category: 'general', danger: true, noSession: true, description: 'Create or overwrite a Jarvis app file.' + APP_DOC,
+  schema: { type: 'object', properties: { file: { type: 'string' }, content: { type: 'string' } }, required: ['file', 'content'] },
+  summarize: (a) => a.file, preview: (a) => `Записать ${a.file}:\n\n${a.content}`,
+  async run(a) { appEdit.write(a.file, a.content); return 'Saved.' + applied(); }
+});
+tools.add({
+  name: 'app_undo', category: 'general', danger: true, noSession: true, description: 'Undo the last app_edit/app_write (repeat to go further back).',
+  schema: { type: 'object', properties: {} }, summarize: () => '', preview: () => 'Откатить последнее изменение приложения',
+  async run() { const f = appEdit.undo(); return f ? 'Reverted ' + f + '.' + applied() : 'History is empty.'; }
+});
 tools.add({
   name: 'change_settings', category: 'general', danger: true,
   description: 'Change Jarvis settings. patch is an object with the keys to change. ' + SETTINGS_DOC + ' Security keys (access, allowAdmin, fullAutonomy, redactSecrets, autoApproveFiles, fsScope, workspace, toolToggles) need change_security_settings.',
@@ -1163,33 +1128,15 @@ ipcMain.handle('clipboard:write', async (_e, text) => {          // запись
   return false;
 });
 ipcMain.handle('live:subs', (_e, on) => { setSubs(on); return true; });
-const pushLive = () => { if (liveWin && !liveWin.isDestroyed()) liveWin.webContents.send('live:settings', { ...settings.live, elevenKey: '', avatar: settings.avatar }); };
+const pushLive = () => { if (liveWin && !liveWin.isDestroyed()) liveWin.webContents.send('live:settings', { ...settings.live, elevenKey: '' }); };
 const setLive = (patch) => { Object.assign(settings.live, patch); persist(); pushLive(); };
-const setAvatarLive = (patch) => { settings.avatar = { ...(settings.avatar || {}), ...patch }; persist(); pushLive(); send('settings:changed', publicSettings()); };
 ipcMain.handle('live:menu', () => {
   if (!liveWin || liveWin.isDestroyed()) return false;
-  const L = settings.live, A = settings.avatar || {};
-  const radio = (label, key, value) => ({ label, type: 'radio', checked: (L[key] ?? '') === value || (key === 'rate' && Math.abs((L.rate || 1) - value) < 0.01), click: () => setLive({ [key]: value }) });
-  const avFig = (id, label) => ({ label, type: 'radio', checked: (A.figure || 'visitor') === id && A.liveMode !== 'orb', click: () => setAvatarLive({ liveMode: 'visi', figure: id, head: '', body: '' }) });
+  const L = settings.live, radio = (label, key, value) => ({ label, type: 'radio', checked: (L[key] ?? '') === value || (key === 'rate' && Math.abs((L.rate || 1) - value) < 0.01), click: () => setLive({ [key]: value }) });
   Menu.buildFromTemplate([
     { label: 'Микрофон: вкл/выкл   (Ctrl+Alt+M)', click: () => liveWin && liveWin.webContents.send('live:cmd', 'mute') },
     { label: 'Остановить ответ', click: () => liveWin && liveWin.webContents.send('live:cmd', 'stop') },
     { type: 'separator' },
-    { label: 'Аватар (Visi)', submenu: [
-      { label: 'Visi (кружок)', type: 'radio', checked: A.liveMode !== 'orb', click: () => setAvatarLive({ liveMode: 'visi' }) },
-      { label: 'Классический шар', type: 'radio', checked: A.liveMode === 'orb', click: () => setAvatarLive({ liveMode: 'orb' }) },
-      { type: 'separator' },
-      avFig('visitor', 'Визитёр'),
-      avFig('keeper', 'Хранитель'),
-      avFig('sprout', 'Росток'),
-      avFig('sentinel', 'Страж'),
-      avFig('lantern', 'Фонарь'),
-      avFig('flame', 'Искра'),
-      avFig('warden', 'Смотритель'),
-      { type: 'separator' },
-      { label: 'Крупно лицо', type: 'radio', checked: (A.liveFraming || 'face') === 'face', click: () => setAvatarLive({ liveFraming: 'face' }) },
-      { label: 'По пояс', type: 'radio', checked: A.liveFraming === 'bust', click: () => setAvatarLive({ liveFraming: 'bust' }) }
-    ] },
     { label: 'Язык ответа', submenu: [radio('Авто (как говорите)', 'lang', 'auto'), radio('Русский', 'lang', 'ru'), radio('English', 'lang', 'en'), radio('Հայերեն', 'lang', 'hy')] },
     { label: 'Голос', submenu: [radio('Женский', 'voiceGender', 'f'), radio('Мужской', 'voiceGender', 'm')] },
     { label: 'Скорость речи', submenu: [0.8, 1, 1.2, 1.5].map((v) => radio(v + '×', 'rate', v)) },
@@ -1263,37 +1210,6 @@ ipcMain.handle('skills:remove', async (_e, id) => {
   return skillsState();
 });
 ipcMain.handle('skills:open', async () => { fs.mkdirSync(skillsDir, { recursive: true }); await shell.openPath(skillsDir); });
-
-// ---------- IPC: инспектор GitHub-репозиториев и генератор промптов ----------
-ipcMain.handle('repo:inspect', async (_e, arg) => {
-  const url = typeof arg === 'string' ? arg : (arg && arg.url) || '';
-  const goal = (arg && typeof arg === 'object' && arg.goal) || '';
-  try {
-    const info = await repokit.inspectRepo(url);
-    return { ...info, prompt: repokit.buildAgentPrompt(info, { goal }) };
-  } catch (e) { return { ok: false, error: e.message }; }
-});
-ipcMain.handle('repo:saveExt', (_e, item) => {
-  if (!item || !item.url) return settings.extensions || [];
-  const list = Array.isArray(settings.extensions) ? settings.extensions : [];
-  const key = String(item.fullName || item.url).toLowerCase();
-  const next = list.filter((x) => String(x.fullName || x.url).toLowerCase() !== key);
-  next.unshift({
-    fullName: String(item.fullName || item.url).slice(0, 120),
-    url: String(item.url).slice(0, 300),
-    kind: String(item.kind || 'other').slice(0, 40),
-    description: String(item.description || '').slice(0, 200),
-    license: String(item.license || '').slice(0, 40),
-    addedAt: Date.now()
-  });
-  settings.extensions = next.slice(0, 50); persist();
-  return settings.extensions;
-});
-ipcMain.handle('repo:removeExt', (_e, url) => {
-  const key = String(url || '').toLowerCase();
-  settings.extensions = (settings.extensions || []).filter((x) => String(x.url || x.fullName).toLowerCase() !== key);
-  persist(); return settings.extensions;
-});
 
 // ---------- IPC: память приложения (общая для всех моделей) ----------
 

@@ -5,6 +5,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'; media-src 'self' blob:">
 <title>Jarvis Live</title>
 <link rel="stylesheet" href="live.css">
+<link rel="stylesheet" href="../glass.css" id="glassCss">
+<link rel="stylesheet" href="../liquid.css" id="liquidCss" disabled>
 </head>
 <body>
 <div class="shell" id="shell">
@@ -27,14 +29,7 @@
 
   <div class="stage">
     <div class="state" id="stateText">Нажмите на шар, чтобы начать</div>
-    <div class="orb-wrap" id="orbWrap">
-      <canvas id="orb" width="560" height="560" aria-label="Голосовой шар" title="Клик — микрофон вкл/выкл · удержание — остановить · правая кнопка — меню"></canvas>
-      <div class="visi-ring style-glow" id="visiRing" hidden role="button" tabindex="0" aria-label="Голосовой аватар Visi" title="Клик — микрофон вкл/выкл · удержание — остановить · правая кнопка — меню">
-        <div class="visi-halo"></div>
-        <div class="visi-clip"><canvas id="visiCanvas" width="320" height="320"></canvas></div>
-        <div class="visi-status-pill" id="visiStatePill" aria-hidden="true"></div>
-      </div>
-    </div>
+    <canvas id="orb" width="560" height="560" aria-label="Голосовой шар" title="Клик — микрофон вкл/выкл · удержание — остановить · правая кнопка — меню"></canvas>
     <div id="badge" class="badge" hidden></div>
   </div>
 
@@ -44,8 +39,10 @@
     <button id="muteBtn"></button><button id="subsBtn"></button><button id="closeBtn"></button>
   </div>
 </div>
+<script src="live.js"></script>
 <script src="../shared/visi.bundle.js"></script>
 <script src="../shared/visi-ui.js"></script>
-<script src="live.js"></script>
+<script src="../shared/avatar-cfg.js"></script>
+<script src="../renderer/avatar.js"></script>
 </body>
 </html>

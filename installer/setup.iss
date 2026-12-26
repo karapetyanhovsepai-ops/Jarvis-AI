@@ -7,7 +7,7 @@
   #define MyAppExe "Jarvis.exe"
 #endif
 #ifndef MyAppVersion
-  #define MyAppVersion "1.7.2"
+  #define MyAppVersion "1.7.9"
 #endif
 
 [Setup]
